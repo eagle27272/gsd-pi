@@ -3,6 +3,7 @@
   "findings": [
     "binaries|package.json|tsx",
     "binaries|package.json|vitest",
+    "classMembers|packages/rpc-client/src/rpc-client.ts|RpcClient.abort",
     "classMembers|packages/rpc-client/src/rpc-client.ts|RpcClient.abortBash",
     "classMembers|packages/rpc-client/src/rpc-client.ts|RpcClient.abortRetry",
     "classMembers|packages/rpc-client/src/rpc-client.ts|RpcClient.bash",
@@ -118,7 +119,6 @@
     "exports|src/resources/extensions/async-jobs/index.ts|default",
     "exports|src/resources/extensions/bg-shell/bg-shell-command.ts|registerBgShellCommand",
     "exports|src/resources/extensions/bg-shell/bg-shell-tool.ts|registerBgShellTool",
-    "exports|src/resources/extensions/bg-shell/process-manager.ts|addOutputLine",
     "exports|src/resources/extensions/bg-shell/process-manager.ts|getGroupProcesses",
     "exports|src/resources/extensions/bg-shell/types.ts|BUILD_COMPLETE_PATTERNS",
     "exports|src/resources/extensions/bg-shell/types.ts|PORT_PATTERN",
@@ -248,6 +248,7 @@
     "exports|src/resources/extensions/gsd/bootstrap/register-hooks.ts|buildRunUatGsdToolSet",
     "exports|src/resources/extensions/gsd/bootstrap/schedule-wakeup-tool.ts|GSD_SCHEDULE_WAKEUP_TOOL_NAME",
     "exports|src/resources/extensions/gsd/bootstrap/system-context.ts|clearForensicsMarker",
+    "exports|src/resources/extensions/gsd/bootstrap/tool-search-shim.ts|parseToolSearchSelectQuery",
     "exports|src/resources/extensions/gsd/browser-evidence.ts|BROWSER_ACTION_RE",
     "exports|src/resources/extensions/gsd/browser-evidence.ts|BROWSER_ASSERTION_RE",
     "exports|src/resources/extensions/gsd/browser-evidence.ts|NO_BROWSER_EVIDENCE_RE",
