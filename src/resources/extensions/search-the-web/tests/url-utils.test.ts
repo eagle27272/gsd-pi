@@ -23,6 +23,32 @@ describe("search-the-web url-utils", () => {
     assert.equal(isBlockedUrl("http://10.0.0.5/path"), true);
   });
 
+  test("blocks IPv6 loopback, private and link-local literals", () => {
+    assert.equal(isBlockedUrl("http://[::1]/"), true);
+    assert.equal(isBlockedUrl("http://[::]/"), true);
+    assert.equal(isBlockedUrl("http://[fd00::1]/"), true);
+    assert.equal(isBlockedUrl("http://[fc00::1]/"), true);
+    assert.equal(isBlockedUrl("http://[fe80::1]/"), true);
+  });
+
+  test("blocks IPv4-mapped IPv6 literals that point at private IPv4 addresses", () => {
+    assert.equal(isBlockedUrl("http://[::ffff:127.0.0.1]/"), true);
+    assert.equal(isBlockedUrl("http://[::ffff:7f00:1]/"), true);
+    assert.equal(isBlockedUrl("http://[::ffff:169.254.169.254]/"), true);
+    assert.equal(isBlockedUrl("http://[::ffff:10.0.0.5]/"), true);
+  });
+
+  test("allows public IPv6 literals and IPv4-mapped public addresses", () => {
+    assert.equal(isBlockedUrl("http://[2606:4700:4700::1111]/"), false);
+    assert.equal(isBlockedUrl("http://[::ffff:8.8.8.8]/"), false);
+  });
+
+  test("does not block public hostnames that merely start with fd or fc", () => {
+    assert.equal(isBlockedUrl("https://fda.gov/"), false);
+    assert.equal(isBlockedUrl("https://fdic.gov/"), false);
+    assert.equal(isBlockedUrl("https://fc00.example.com/"), false);
+  });
+
   test("allows public https URLs", () => {
     assert.equal(isBlockedUrl("https://example.com/docs"), false);
   });

@@ -397,10 +397,15 @@ async function fetchOpenRouterModels(): Promise<Model<any>[]> {
 			}
 
 			// Convert pricing from $/token to $/million tokens
-			const inputCost = parseFloat(model.pricing?.prompt || "0") * 1_000_000;
-			const outputCost = parseFloat(model.pricing?.completion || "0") * 1_000_000;
-			const cacheReadCost = parseFloat(model.pricing?.input_cache_read || "0") * 1_000_000;
-			const cacheWriteCost = parseFloat(model.pricing?.input_cache_write || "0") * 1_000_000;
+			// OpenRouter reports -1 for variable-priced routers (e.g. openrouter/auto)
+			const toCostPerMillion = (pricePerToken: string | undefined): number => {
+				const cost = parseFloat(pricePerToken || "0") * 1_000_000;
+				return Number.isFinite(cost) && cost > 0 ? cost : 0;
+			};
+			const inputCost = toCostPerMillion(model.pricing?.prompt);
+			const outputCost = toCostPerMillion(model.pricing?.completion);
+			const cacheReadCost = toCostPerMillion(model.pricing?.input_cache_read);
+			const cacheWriteCost = toCostPerMillion(model.pricing?.input_cache_write);
 
 			const normalizedModel: Model<any> = {
 				id: modelKey,

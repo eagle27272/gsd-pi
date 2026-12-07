@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import type { BgProcess } from "./types.js";
 import { rewriteCommandWithRtk } from "../shared/rtk.js";
+import { outputCursor, outputSince } from "./output-cursor.js";
 
 // ── Query Shell Environment ────────────────────────────────────────────────
 
@@ -14,7 +15,7 @@ export async function queryShellEnv(
 	signal?: AbortSignal,
 ): Promise<{ cwd: string; env: Record<string, string>; shell: string } | null> {
 	const sentinel = `__GSD_ENV_${randomUUID().slice(0, 8)}__`;
-	const startIndex = bg.output.length;
+	const startCursor = outputCursor(bg);
 
 	const cmd = [
 		`echo "${sentinel}_START"`,
@@ -39,7 +40,7 @@ export async function queryShellEnv(
 		if (signal?.aborted) return null;
 		if (!bg.alive) return null;
 
-		const newEntries = bg.output.slice(startIndex);
+		const newEntries = outputSince(bg, startCursor);
 		const endIdx = newEntries.findIndex(e => e.line.includes(`${sentinel}_END`));
 		if (endIdx >= 0) {
 			const startIdx = newEntries.findIndex(e => e.line.includes(`${sentinel}_START`));
@@ -83,7 +84,7 @@ export async function sendAndWait(
 	signal?: AbortSignal,
 ): Promise<{ matched: boolean; output: string }> {
 	// Snapshot the current position in the unified buffer before sending
-	const startIndex = bg.output.length;
+	const startCursor = outputCursor(bg);
 	bg.proc.stdin?.write(input + "\n");
 
 	let re: RegExp;
@@ -96,10 +97,10 @@ export async function sendAndWait(
 	const start = Date.now();
 	while (Date.now() - start < timeout) {
 		if (signal?.aborted) {
-			const newEntries = bg.output.slice(startIndex);
+			const newEntries = outputSince(bg, startCursor);
 			return { matched: false, output: newEntries.map(e => e.line).join("\n") || "(cancelled)" };
 		}
-		const newEntries = bg.output.slice(startIndex);
+		const newEntries = outputSince(bg, startCursor);
 		for (const entry of newEntries) {
 			if (re.test(entry.line)) {
 				return { matched: true, output: newEntries.map(e => e.line).join("\n") };
@@ -108,7 +109,7 @@ export async function sendAndWait(
 		await new Promise(r => setTimeout(r, 100));
 	}
 
-	const newEntries = bg.output.slice(startIndex);
+	const newEntries = outputSince(bg, startCursor);
 	return { matched: false, output: newEntries.map(e => e.line).join("\n") || "(no output)" };
 }
 
@@ -126,7 +127,7 @@ export async function runOnSession(
 	const exitVar = `__GSD_EXIT_${sentinel}__`;
 
 	// Snapshot current output buffer position
-	const startIndex = bg.output.length;
+	const startCursor = outputCursor(bg);
 
 	// Write the sentinel-wrapped command to stdin
 	const rewrittenCommand = rewriteCommandWithRtk(command);
@@ -141,18 +142,18 @@ export async function runOnSession(
 	const start = Date.now();
 	while (Date.now() - start < timeout) {
 		if (signal?.aborted) {
-			const newEntries = bg.output.slice(startIndex);
+			const newEntries = outputSince(bg, startCursor);
 			return { exitCode: -1, output: newEntries.map(e => e.line).join("\n") || "(cancelled)", timedOut: false };
 		}
 
 		// Process died while waiting
 		if (!bg.alive) {
-			const newEntries = bg.output.slice(startIndex);
+			const newEntries = outputSince(bg, startCursor);
 			const lines = newEntries.map(e => e.line);
 			return { exitCode: bg.proc.exitCode ?? -1, output: lines.join("\n") || "(process exited)", timedOut: false };
 		}
 
-		const newEntries = bg.output.slice(startIndex);
+		const newEntries = outputSince(bg, startCursor);
 		for (let i = 0; i < newEntries.length; i++) {
 			if (newEntries[i].line.includes(endMarker)) {
 				// Parse exit code from the END sentinel line
@@ -184,7 +185,7 @@ export async function runOnSession(
 	}
 
 	// Timed out
-	const newEntries = bg.output.slice(startIndex);
+	const newEntries = outputSince(bg, startCursor);
 	const outputLines: string[] = [];
 	let capturing = false;
 	for (const entry of newEntries) {
