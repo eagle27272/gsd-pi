@@ -30,13 +30,49 @@ elif [ -n "${GITHUB_REF_NAME:-}" ]; then
 else
   BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 fi
-# Mergify queues a PR under mergify/merge-queue/<base>/<original-branch>-<sha>,
-# and that name is what GITHUB_HEAD_REF reports there. Strip the prefix so a
-# branch exempted on the PR stays exempted in the queue; without this the queue
-# PR fails a check the source PR passed and the car is ejected on every retry.
-BRANCH="${BRANCH#mergify/merge-queue/*/}"
-if [[ "$BRANCH" =~ ^(docs|chore|ci)/ ]]; then
-  echo "✓ Branch type '${BRANCH%%/*}/' is exempt from test requirements"
+# On a Mergify queue PR the head ref names neither the base nor the author's
+# branch, so the exemption cannot be read from it. The queue PR title does name
+# the source PR ("merge queue: checking #322 on main ..."); resolve that PR's
+# head ref so a branch exempted on the PR stays exempted in the queue. Without
+# this the queue PR fails a check the source PR passed and the car is ejected.
+# Prints one head ref per PR being checked; fails when any cannot be resolved.
+queue_source_refs() {
+  local title="${PR_TITLE:-}" checking numbers number ref
+  [[ "$title" == "merge queue: checking "* ]] || return 1
+  [ -n "${GITHUB_REPOSITORY:-}" ] || return 1
+  command -v gh >/dev/null 2>&1 || return 1
+
+  checking="${title#merge queue: checking }"
+  checking="${checking%% on *}"
+  numbers=$(echo "$checking" | grep -oE '#[0-9]+' | tr -d '#') || return 1
+  [ -n "$numbers" ] || return 1
+
+  for number in $numbers; do
+    ref=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number}" --jq .head.ref 2>/dev/null) || return 1
+    [ -n "$ref" ] || return 1
+    echo "$ref"
+  done
+}
+
+if [[ "$BRANCH" == mergify/merge-queue/* ]] && QUEUE_REFS=$(queue_source_refs); then
+  BRANCHES="$QUEUE_REFS"
+else
+  # Older Mergify named the queue branch mergify/merge-queue/<base>/<branch>-<sha>.
+  BRANCHES="${BRANCH#mergify/merge-queue/*/}"
+fi
+
+BRANCH_EXEMPT=0
+for ref in $BRANCHES; do
+  if [[ "$ref" =~ ^(docs|chore|ci)/ ]]; then
+    BRANCH_EXEMPT=1
+  else
+    BRANCH_EXEMPT=0
+    break
+  fi
+done
+if [ "$BRANCH_EXEMPT" = 1 ]; then
+  FIRST_REF="${BRANCHES%%$'\n'*}"
+  echo "✓ Branch type '${FIRST_REF%%/*}/' is exempt from test requirements"
   exit 0
 fi
 
