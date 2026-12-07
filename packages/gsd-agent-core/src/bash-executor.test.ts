@@ -34,6 +34,27 @@ describe("executeBashWithOperations", () => {
     assert.equal(result.exitCode, undefined);
   });
 
+  test("reports a command killed by a signal as a failing shell-style exit code", async () => {
+    const operations: BashOperations = {
+      exec: async () => ({ exitCode: null, signal: "SIGKILL" }),
+    };
+
+    const result = await executeBashWithOperations("./oom-heavy", "/tmp", operations);
+
+    assert.equal(result.exitCode, 137);
+    assert.equal(result.cancelled, false);
+  });
+
+  test("leaves the exit code undefined when no exit code or signal is reported", async () => {
+    const operations: BashOperations = {
+      exec: async () => ({ exitCode: null }),
+    };
+
+    const result = await executeBashWithOperations("true", "/tmp", operations);
+
+    assert.equal(result.exitCode, undefined);
+  });
+
   test("streams chunks through onChunk callback", async () => {
     const chunks: string[] = [];
     const operations: BashOperations = {

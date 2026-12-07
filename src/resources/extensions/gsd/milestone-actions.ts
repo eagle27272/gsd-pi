@@ -85,10 +85,11 @@ function milestoneActionInvocation(
 export function parseParkArguments(arg: string): { targetId: string; reason: string } {
   const trimmed = arg.trim();
   const [first = "", ...rest] = trimmed.split(/\s+/);
-  const hasId = MILESTONE_ID_RE.test(first);
+  const candidateId = first.replace(/^m(?=\d{3})/, "M");
+  const hasId = MILESTONE_ID_RE.test(candidateId);
   const reasonText = hasId ? rest.join(" ") : trimmed;
   return {
-    targetId: hasId ? first : "",
+    targetId: hasId ? candidateId : "",
     reason: reasonText.trim().replace(/^["']|["']$/g, ""),
   };
 }
