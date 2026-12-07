@@ -258,26 +258,6 @@ export interface Component {
 // Registry Types
 // ============================================================================
 
-export interface ComponentFilter {
-	/** Filter by kind. */
-	kind?: ComponentKind | ComponentKind[];
-
-	/** Filter by source. */
-	source?: ComponentSource | ComponentSource[];
-
-	/** Filter by namespace. */
-	namespace?: string;
-
-	/** Filter by tags (any match). */
-	tags?: string[];
-
-	/** Text search across name and description. */
-	search?: string;
-
-	/** Only enabled components. Default: true. */
-	enabledOnly?: boolean;
-}
-
 export interface ComponentDiagnostic {
 	type: 'warning' | 'error' | 'collision';
 	message: string;

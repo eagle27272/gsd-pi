@@ -212,15 +212,6 @@ export function isClaudeBinaryPresent(): boolean {
 }
 
 /**
- * Whether the `claude` CLI is authenticated with a valid session.
- * Returns false if the binary is not installed.
- */
-export function isClaudeCodeAuthed(): boolean {
-	refreshCache();
-	return (cachedBinaryPresent ?? false) && (cachedAuthed ?? false);
-}
-
-/**
  * Full readiness check: binary installed AND authenticated.
  * This is the gating function used by the provider registration.
  */
@@ -229,12 +220,3 @@ export function isClaudeCodeReady(): boolean {
 	return (cachedBinaryPresent ?? false) && (cachedAuthed ?? false);
 }
 
-/**
- * Force-clear the cached readiness state.
- * Useful after the user completes auth setup so the next check is fresh.
- */
-export function clearReadinessCache(): void {
-	cachedBinaryPresent = null;
-	cachedAuthed = null;
-	lastCheckMs = 0;
-}

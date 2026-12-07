@@ -45,8 +45,6 @@ export function getClaudeCommand(platform: NodeJS.Platform = process.platform): 
   return platform === 'win32' ? 'claude.cmd' : 'claude'
 }
 
-export const CLAUDE_COMMAND = getClaudeCommand()
-
 /**
  * Ordered list of binary names to probe for the Claude Code CLI.
  *

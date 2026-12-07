@@ -35,11 +35,6 @@ export let pendingAlerts: string[] = [];
 
 const MAX_PENDING_ALERTS = 50;
 
-/** Replace the pendingAlerts array (used by the extension entry point) */
-export function setPendingAlerts(alerts: string[]): void {
-	pendingAlerts = alerts;
-}
-
 export function addOutputLine(bg: BgProcess, stream: "stdout" | "stderr", line: string): void {
 	bg.output.push({ stream, line, ts: Date.now() });
 	if (stream === "stdout") bg.stdoutLineCount++;

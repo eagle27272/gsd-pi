@@ -14,8 +14,6 @@ const INTERACTIVE_WAKEUP_CUSTOM_TYPE = "gsd-schedule-wakeup";
 
 /** GSD-owned name so Claude Code's native `ScheduleWakeup` does not collide (#1847). */
 export const GSD_SCHEDULE_WAKEUP_TOOL_NAME = "gsd_schedule_wakeup";
-export const CLAUDE_CODE_NATIVE_SCHEDULE_WAKEUP_TOOL_NAME = "ScheduleWakeup";
-
 // One pending interactive wakeup per session, keyed by base path — the same
 // scoping auto-mode uses for its wakeup map (see `wakeupKey`). Re-arming cancels
 // only that session's prior timer, so repeated polling never stacks overlapping

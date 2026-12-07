@@ -32,11 +32,3 @@ export function classifyMilestoneSummaryContent(content: string): MilestoneSumma
   return "unknown";
 }
 
-/**
- * Legacy-compatible terminal check for state derivation.
- * Unknown summaries remain terminal to preserve old handwritten SUMMARY files;
- * explicit failure summaries do not.
- */
-export function isTerminalMilestoneSummaryContent(content: string): boolean {
-  return classifyMilestoneSummaryContent(content) !== "failure";
-}

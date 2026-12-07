@@ -388,15 +388,3 @@ export function formatPluginInfo(plugin: WorkflowPlugin): string {
   return lines.join("\n");
 }
 
-/**
- * Get the plugin directory paths for the project/global/bundled tiers.
- * Exposed for the install command and tests.
- */
-export function getPluginDirs(basePath: string): { project: string; global: string; bundled: string; legacy: string } {
-  return {
-    project: projectPluginsDir(basePath),
-    global: globalPluginsDir(),
-    bundled: resolveBundledDir(),
-    legacy: legacyDefsDir(basePath),
-  };
-}

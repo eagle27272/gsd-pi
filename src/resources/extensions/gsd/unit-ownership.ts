@@ -21,11 +21,6 @@ const _require = createRequire(import.meta.url);
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
-export interface UnitClaim {
-  agent: string;
-  claimed_at: string;
-}
-
 // ─── SQLite Provider (mirrors gsd-db.ts pattern) ─────────────────────────
 
 interface StmtLike {

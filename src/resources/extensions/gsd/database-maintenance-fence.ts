@@ -515,7 +515,3 @@ function assertProjectionWriteFencesAllowWrite(databasePath: string): void {
   assertDatabaseReplacementFenceAllowsWrite(databasePath);
 }
 
-export function assertProjectionMaintenanceFenceAllowsWrite(filePath: string): void {
-  const databasePath = projectionDatabasePath(filePath);
-  if (databasePath !== null) assertDatabaseMaintenanceFenceAllowsWrite(databasePath);
-}

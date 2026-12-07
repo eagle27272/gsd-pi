@@ -68,13 +68,6 @@ export interface UnitMetrics {
   compressionSavings?: number; // percentage 0-100, char savings from prompt compression
 }
 
-/** Budget state passed to snapshotUnitMetrics for persistence in the metrics ledger. */
-export interface BudgetInfo {
-  contextWindowTokens?: number;
-  truncationSections?: number;
-  continueHereFired?: boolean;
-}
-
 export interface MetricsLedger {
   version: 1;
   projectStartedAt: number;
