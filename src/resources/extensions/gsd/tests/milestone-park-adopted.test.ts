@@ -210,6 +210,22 @@ test("parseParkArguments separates the milestone id from the reason (#311)", () 
   });
 });
 
+test("parseParkArguments accepts a lowercase milestone id instead of treating it as the reason", () => {
+  assert.deepEqual(parseParkArguments("m002"), { targetId: "M002", reason: "" });
+  assert.deepEqual(parseParkArguments("m002 waiting on API"), {
+    targetId: "M002",
+    reason: "waiting on API",
+  });
+  assert.deepEqual(parseParkArguments("m007-abc123 waiting on vendor"), {
+    targetId: "M007-abc123",
+    reason: "waiting on vendor",
+  });
+  assert.deepEqual(parseParkArguments("milestone is blocked"), {
+    targetId: "",
+    reason: "milestone is blocked",
+  });
+});
+
 function legacyStatuses(): Record<string, string> {
   const statuses: Record<string, string> = {};
   for (const [table, key] of [["milestones", "id"], ["slices", "id"], ["tasks", "id"]] as const) {

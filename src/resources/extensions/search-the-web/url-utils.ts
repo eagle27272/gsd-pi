@@ -8,18 +8,36 @@ const BLOCKED_HOSTNAMES = new Set([
   "instance-data",
 ]);
 
-const PRIVATE_IP_PATTERNS = [
+const PRIVATE_IPV4_PATTERNS = [
   /^127\./,
   /^10\./,
   /^172\.(1[6-9]|2\d|3[01])\./,
   /^192\.168\./,
   /^169\.254\./,
   /^0\./,
-  /^::1$/,
-  /^fc00:/i,
-  /^fd/i,
-  /^fe80:/i,
 ];
+
+const PRIVATE_IPV6_PATTERNS = [
+  /^::1?$/,
+  /^f[cd][0-9a-f]{2}:/,
+  /^fe[89ab][0-9a-f]:/,
+];
+
+const IPV4_MAPPED_IPV6 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/;
+
+function isPrivateIpv4(address: string): boolean {
+  return PRIVATE_IPV4_PATTERNS.some((pattern) => pattern.test(address));
+}
+
+function isPrivateIpv6(address: string): boolean {
+  const mapped = IPV4_MAPPED_IPV6.exec(address);
+  if (mapped) {
+    const high = Number.parseInt(mapped[1]!, 16);
+    const low = Number.parseInt(mapped[2]!, 16);
+    return isPrivateIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  }
+  return PRIVATE_IPV6_PATTERNS.some((pattern) => pattern.test(address));
+}
 
 /**
  * Hostnames exempted from SSRF blocking. Set via setFetchAllowedUrls()
@@ -46,10 +64,10 @@ export function isBlockedUrl(url: string): boolean {
     const hostname = parsed.hostname.toLowerCase();
     if (fetchAllowedHostnames.has(hostname)) return false;
     if (BLOCKED_HOSTNAMES.has(hostname)) return true;
-    for (const pattern of PRIVATE_IP_PATTERNS) {
-      if (pattern.test(hostname)) return true;
+    if (hostname.startsWith("[") && hostname.endsWith("]")) {
+      return isPrivateIpv6(hostname.slice(1, -1));
     }
-    return false;
+    return isPrivateIpv4(hostname);
   } catch {
     return true;
   }

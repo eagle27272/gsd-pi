@@ -23,6 +23,20 @@ describe("models.generated.ts", () => {
 		expect(isModelsCatalog(snapshot)).toBe(true);
 	});
 
+	test("every model has finite, non-negative cost rates", () => {
+		const offenders: string[] = [];
+		for (const [provider, models] of Object.entries(MODELS)) {
+			for (const [id, model] of Object.entries(models)) {
+				for (const rate of ["input", "output", "cacheRead", "cacheWrite"] as const) {
+					const value = model.cost[rate];
+					if (!Number.isFinite(value) || value < 0) offenders.push(`${provider}/${id}.${rate}=${value}`);
+				}
+			}
+		}
+
+		expect(offenders).toEqual([]);
+	});
+
 	test("does not include floating-point precision artifacts in cost literals", () => {
 		// allow-source-grep: generated catalog is data output; this test guards numeric literal formatting only
 		const generated = readFileSync(join(import.meta.dirname, "../src/models.generated.ts"), "utf8");

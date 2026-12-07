@@ -62,6 +62,18 @@ export async function invokeProjectProgressRead(
 	}
 }
 
+export async function settleRpcCommand(
+	command: RpcCommand,
+	handle: (command: RpcCommand) => Promise<RpcResponse>,
+): Promise<RpcResponse> {
+	try {
+		return await handle(command);
+	} catch (e) {
+		const message = e instanceof Error ? e.message : String(e);
+		return { id: command.id, type: "response", command: command.type, success: false, error: message };
+	}
+}
+
 /**
  * Run in RPC mode.
  * Listens for JSON commands on stdin, outputs events and responses on stdout.
@@ -932,7 +944,7 @@ export async function runRpcMode(session: AgentSession): Promise<never> {
 			}
 
 			// Handle regular commands
-			const response = await handleCommand(command);
+			const response = await settleRpcCommand(command, handleCommand);
 			output(response);
 
 			// Check for deferred shutdown request (idle between commands)
