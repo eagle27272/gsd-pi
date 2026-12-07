@@ -251,8 +251,6 @@ export const KNOWN_UNIT_LABELS = [
   "workflow-preferences", "discuss-project", "discuss-requirements",
   "research-decision", "research-project",
 ] as const;
-export type UnitLabel = (typeof KNOWN_UNIT_LABELS)[number];
-
 export const CONFIGURABLE_PLANNING_SUBAGENT_UNITS = [
   "plan-milestone",
   "plan-slice",

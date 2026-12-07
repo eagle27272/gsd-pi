@@ -1,5 +1,4 @@
 import type { GSDPreferences } from "../preferences.js";
-import { loadEffectiveGSDPreferences } from "../preferences.js";
 
 export interface UokFlags {
   enabled: boolean;
@@ -39,7 +38,3 @@ export function resolveUokFlags(prefs: GSDPreferences | undefined): UokFlags {
   };
 }
 
-export function loadUokFlags(): UokFlags {
-  const prefs = loadEffectiveGSDPreferences()?.preferences;
-  return resolveUokFlags(prefs);
-}

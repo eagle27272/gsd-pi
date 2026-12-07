@@ -167,8 +167,6 @@ export const GATE_REGISTRY = {
   },
 } as const satisfies Record<GateId, GateDefinition>;
 
-export type GateRegistry = typeof GATE_REGISTRY;
-
 /** Stable ordered lists per owner turn — iteration order matches declaration. */
 const ORDERED_GATES: readonly GateDefinition[] = Object.values(GATE_REGISTRY) as readonly GateDefinition[];
 

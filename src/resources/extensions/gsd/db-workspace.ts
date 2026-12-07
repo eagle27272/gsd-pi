@@ -35,15 +35,6 @@ export interface WorkflowDatabaseLocation {
   projectDb: string;
 }
 
-export type WorkflowDatabaseOpenReason =
-  | "opened-existing"
-  | "created-empty"
-  | "missing-database"
-  | "missing-gsd-dir"
-  | "locked"
-  | "open-failed"
-  | "schema-too-new";
-
 export type WorkflowDatabaseOpenResult =
   | {
       ok: true;

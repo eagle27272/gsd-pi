@@ -120,7 +120,7 @@ await pi.emitExtensionEvent({
 
 The GSD extension provides typed wrapper helpers in
 `src/resources/extensions/gsd/hook-emitter.ts` (`emitBeforeCommit`,
-`emitVerifyResult`, `emitBudgetThreshold`, etc.) for call sites that don't
+`emitVerifyResult`, `emitBudgetThreshold`, `emitNotification`) for call sites that don't
 have direct access to the `pi` API.
 
 ### Event Handler Signature

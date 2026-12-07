@@ -666,14 +666,6 @@ export interface ReactiveExecutionState {
   updatedAt: string;
 }
 
-export interface BrowserFlowResult {
-  url: string;
-  passed: boolean;
-  checksTotal: number;
-  checksPassed: number;
-  duration: number;
-}
-
 // ─── Complete Task Params (gsd_complete_task tool input) ─────────────────
 
 export interface CompleteTaskParams {

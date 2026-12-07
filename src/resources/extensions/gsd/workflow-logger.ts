@@ -21,7 +21,6 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -231,29 +230,6 @@ export function formatForNotification(entries: readonly LogEntry[]): string {
     }
     return line;
   }).join("\n");
-}
-
-/**
- * Read all entries from the persistent audit log.
- * Returns empty array if no basePath is set or the file doesn't exist.
- */
-export function readAuditLog(basePath?: string): LogEntry[] {
-  const bp = basePath ?? _auditBasePath;
-  if (!bp) return [];
-  const auditPath = join(bp, ".gsd", "audit-log.jsonl");
-  if (!existsSync(auditPath)) return [];
-  try {
-    const content = readFileSync(auditPath, "utf-8");
-    return content
-      .split("\n")
-      .filter((l) => l.length > 0)
-      .map((l) => {
-        try { return JSON.parse(l) as LogEntry; } catch { return null; }
-      })
-      .filter((e): e is LogEntry => e !== null);
-  } catch {
-    return [];
-  }
 }
 
 /**

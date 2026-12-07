@@ -137,29 +137,6 @@ export class WorkflowOutcomeProbe {
 	}
 }
 
-export class WorkflowTranscriptBuilder {
-	private readonly turns: TranscriptTurn[] = [];
-
-	addTool(
-		name: string,
-		input: Record<string, unknown>,
-		id: string,
-		expect?: TranscriptTurn["expect"],
-	): this {
-		appendToolTurn(this.turns, name, input, id, expect);
-		return this;
-	}
-
-	addText(text: string, expect?: TranscriptTurn["expect"]): this {
-		appendTextTurn(this.turns, text, expect);
-		return this;
-	}
-
-	toTurns(): TranscriptTurn[] {
-		return this.turns;
-	}
-}
-
 export function appendToolTurn(
 	turns: TranscriptTurn[],
 	name: string,
