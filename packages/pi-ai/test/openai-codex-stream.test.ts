@@ -1210,4 +1210,45 @@ describe("openai-codex streaming", () => {
 		expect(result.content.find((content) => content.type === "text")?.text).toBe("Hello");
 		expect(codexRequests).toBe(4);
 	});
+
+	it.each([400, 401, 403])("does not retry a non-retryable %i response", async (status) => {
+		vi.useFakeTimers();
+		const token = mockToken();
+		let codexRequests = 0;
+
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				codexRequests++;
+				return new Response(JSON.stringify({ error: { message: "request rejected" } }), {
+					status,
+					headers: { "content-type": "application/json" },
+				});
+			}),
+		);
+
+		const model: Model<"openai-codex-responses"> = {
+			id: "gpt-5.1-codex",
+			name: "GPT-5.1 Codex",
+			api: "openai-codex-responses",
+			provider: "openai-codex",
+			baseUrl: "https://chatgpt.com/backend-api",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 400000,
+			maxTokens: 128000,
+		};
+		const context: Context = {
+			systemPrompt: "You are a helpful assistant.",
+			messages: [{ role: "user", content: "Say hello", timestamp: Date.now() }],
+		};
+
+		const resultPromise = streamOpenAICodexResponses(model, context, { apiKey: token, transport: "sse" }).result();
+		await vi.advanceTimersByTimeAsync(60_000);
+		const result = await resultPromise;
+
+		expect(result.stopReason).toBe("error");
+		expect(codexRequests).toBe(1);
+	});
 });

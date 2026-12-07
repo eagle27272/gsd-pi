@@ -766,7 +766,8 @@ export async function checkEngineHealth(
         const doneTasks = adapter
           .prepare(
             `SELECT id, slice_id, milestone_id FROM tasks
-             WHERE status = 'done' AND (summary IS NULL OR summary = '')`,
+             WHERE status IN ('complete', 'done')
+               AND (full_summary_md IS NULL OR full_summary_md = '')`,
           )
           .all() as Array<{ id: string; slice_id: string; milestone_id: string }>;
 

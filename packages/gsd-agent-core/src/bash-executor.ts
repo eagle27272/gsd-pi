@@ -8,7 +8,7 @@
 
 import { randomBytes } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripAnsi } from "@gsd/pi-coding-agent/utils/ansi.js";
 import { sanitizeBinaryOutput } from "@gsd/pi-coding-agent/utils/shell.js";
@@ -29,7 +29,7 @@ export interface BashExecutorOptions {
 export interface BashResult {
 	/** Combined stdout + stderr output (sanitized, possibly truncated) */
 	output: string;
-	/** Process exit code (undefined if killed/cancelled) */
+	/** Process exit code, 128 + signal number if killed by a signal, undefined if cancelled */
 	exitCode: number | undefined;
 	/** Whether the command was cancelled via signal */
 	cancelled: boolean;
@@ -42,6 +42,12 @@ export interface BashResult {
 // ============================================================================
 // Implementation
 // ============================================================================
+
+function shellExitCode(result: { exitCode: number | null; signal?: NodeJS.Signals | null }): number | undefined {
+	if (result.exitCode !== null) return result.exitCode;
+	const signalNumber = result.signal ? osConstants.signals[result.signal] : undefined;
+	return signalNumber === undefined ? undefined : 128 + signalNumber;
+}
 
 /**
  * Execute a bash command using custom BashOperations.
@@ -122,7 +128,7 @@ export async function executeBashWithOperations(
 
 		return {
 			output: truncationResult.truncated ? truncationResult.content : fullOutput,
-			exitCode: cancelled ? undefined : (result.exitCode ?? undefined),
+			exitCode: cancelled ? undefined : shellExitCode(result),
 			cancelled,
 			truncated: truncationResult.truncated,
 			fullOutputPath: tempFilePath,
