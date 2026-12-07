@@ -71,18 +71,6 @@ export function resolveSafetyHarnessConfig(
   };
 }
 
-/**
- * Check if the safety harness is enabled.
- * Used as a fast gate at hook registration and phase integration points.
- */
-export function isHarnessEnabled(
-  raw: Record<string, unknown> | undefined,
-): boolean {
-  if (!raw) return DEFAULTS.enabled;
-  if (typeof raw.enabled === "boolean") return raw.enabled;
-  return DEFAULTS.enabled;
-}
-
 // ─── Re-exports ─────────────────────────────────────────────────────────────
 
 export {

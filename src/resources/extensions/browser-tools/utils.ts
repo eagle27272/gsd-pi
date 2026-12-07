@@ -379,17 +379,6 @@ export function getUrlHash(url: string): string {
 	}
 }
 
-export async function countOpenDialogs(target: Page | Frame): Promise<number> {
-	try {
-		return await target.evaluate(() =>
-			document.querySelectorAll('[role="dialog"]:not([hidden]),dialog[open]')
-				.length,
-		);
-	} catch {
-		return 0;
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Click / input helpers
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { atomicWriteSync } from "./atomic-write.js";
 import { resolveGsdPathContract } from "./paths.js";
@@ -91,17 +91,6 @@ export function writeWorkflowEventLog(basePath: string, events: readonly Workflo
   mkdirSync(location.projectGsd, { recursive: true });
   const content = events.map((event) => JSON.stringify(event)).join("\n") + (events.length > 0 ? "\n" : "");
   atomicWriteSync(location.projectLogPath, content);
-}
-
-export function writeWorktreeEventLog(
-  worktreeBasePath: string,
-  events: readonly WorkflowEvent[],
-): void {
-  const location = resolveWorkflowEventLedgerLocation(worktreeBasePath);
-  const logPath = location.worktreeLogPath ?? location.projectLogPath;
-  mkdirSync(dirname(logPath), { recursive: true });
-  const content = events.map((event) => JSON.stringify(event)).join("\n") + (events.length > 0 ? "\n" : "");
-  atomicWriteSync(logPath, content);
 }
 
 function emitWorkflowEventAudit(basePath: string, event: WorkflowEvent): void {

@@ -15,7 +15,6 @@ import {
   rowToActiveTaskSummary,
   rowToIdStatusSummary,
   rowToTaskStatusCounts,
-  rowsToStringColumn,
   type ActiveTaskSummary,
   type IdStatusSummary,
   type TaskStatusCounts,
@@ -929,57 +928,10 @@ export interface ParallelMonitorSliceProgress {
   done: number;
 }
 
-export function getParallelMonitorSliceProgress(milestoneId: string): ParallelMonitorSliceProgress[] {
-  const db = getDbOrNull();
-  if (!db) return [];
-  const rows = db.prepare(
-    `SELECT
-       s.id AS id,
-       s.status AS status,
-       COUNT(t.id) AS total,
-       COALESCE(SUM(CASE WHEN t.status IN (${TERMINAL_STATUS_SQL}) THEN 1 ELSE 0 END), 0) AS done
-     FROM slices s
-     LEFT JOIN tasks t ON s.milestone_id=t.milestone_id AND s.id=t.slice_id
-     WHERE s.milestone_id=:mid
-     GROUP BY s.id
-     ORDER BY s.id`,
-  ).all({ ":mid": milestoneId });
-  return rows.map((row) => ({
-    id: String(row["id"] ?? ""),
-    status: String(row["status"] ?? ""),
-    total: Number(row["total"] ?? 0),
-    done: Number(row["done"] ?? 0),
-  }));
-}
-
 export interface ParallelMonitorCompletion {
   taskId: string;
   sliceId: string;
   oneLiner: string;
-}
-
-export function getParallelMonitorRecentCompletions(
-  milestoneId: string,
-  limit: number = 5,
-): ParallelMonitorCompletion[] {
-  const db = getDbOrNull();
-  if (!db) return [];
-  const numericLimit = Number.isFinite(limit) ? Math.floor(limit) : 5;
-  const safeLimit = Math.max(1, Math.min(50, numericLimit));
-  const rows = db.prepare(
-    `SELECT id, slice_id, one_liner
-     FROM tasks
-     WHERE milestone_id=:mid
-       AND status='complete'
-       AND completed_at IS NOT NULL
-     ORDER BY completed_at DESC
-     LIMIT ${safeLimit}`,
-  ).all({ ":mid": milestoneId });
-  return rows.map((row) => ({
-    taskId: String(row["id"] ?? ""),
-    sliceId: String(row["slice_id"] ?? ""),
-    oneLiner: String(row["one_liner"] ?? ""),
-  }));
 }
 
 /**
@@ -1239,16 +1191,6 @@ export function getSliceScopedArtifacts(milestoneId: string, sliceId: string): A
   return rows.map(rowToArtifact);
 }
 
-/** Fast milestone status check — avoids deserializing JSON planning fields. */
-export function getActiveMilestoneIdFromDb(): IdStatusSummary | null {
-  if (!getDbOrNull()!) return null;
-  const row = getDbOrNull()!.prepare(
-    `SELECT id, status FROM milestones WHERE status NOT IN (${TERMINAL_STATUS_SQL}, 'parked') ORDER BY id LIMIT 1`,
-  ).get();
-  if (!row) return null;
-  return rowToIdStatusSummary(row);
-}
-
 /** Fast slice status check — avoids deserializing JSON depends/planning fields. */
 export function getSliceStatusSummary(milestoneId: string): IdStatusSummary[] {
   if (!getDbOrNull()!) return [];
@@ -1278,15 +1220,6 @@ export function getSliceTaskCounts(milestoneId: string, sliceId: string): TaskSt
      FROM tasks WHERE milestone_id = :mid AND slice_id = :sid`,
   ).get({ ":mid": milestoneId, ":sid": sliceId });
   return rowToTaskStatusCounts(row);
-}
-
-/** Get all slices that depend on a given slice. */
-export function getDependentSlices(milestoneId: string, sliceId: string): string[] {
-  if (!getDbOrNull()!) return [];
-  const rows = getDbOrNull()!.prepare(
-    "SELECT slice_id FROM slice_dependencies WHERE milestone_id = :mid AND depends_on_slice_id = :sid",
-  ).all({ ":mid": milestoneId, ":sid": sliceId });
-  return rowsToStringColumn(rows, "slice_id");
 }
 
 export function getReplanHistory(milestoneId: string, sliceId?: string): Array<Record<string, unknown>> {

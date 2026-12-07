@@ -17,7 +17,6 @@ import {
   listTemplates,
   getTemplateInfo,
   loadWorkflowTemplate,
-  loadRegistry,
   type TemplateMatch,
 } from "./workflow-templates.js";
 import { loadPrompt } from "./prompt-loader.js";
@@ -548,24 +547,6 @@ export async function handleTemplates(
 
   // /gsd templates — list all
   ctx.ui.notify(listTemplates(), "info");
-}
-
-/**
- * Return template IDs for autocomplete in /gsd templates info <name>.
- */
-export function getTemplateCompletions(prefix: string): Array<{ value: string; label: string; description: string }> {
-  try {
-    const registry = loadRegistry();
-    return Object.entries(registry.templates)
-      .filter(([id]) => id.startsWith(prefix))
-      .map(([id, entry]) => ({
-        value: `info ${id}`,
-        label: id,
-        description: entry.description,
-      }));
-  } catch {
-    return [];
-  }
 }
 
 // ─── Shared markdown-phase dispatcher (used by /gsd workflow <name>) ────────

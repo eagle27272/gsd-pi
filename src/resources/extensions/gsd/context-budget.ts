@@ -246,16 +246,6 @@ export function resolveExecutorContextWindow(
   return DEFAULT_CONTEXT_WINDOW;
 }
 
-/**
- * Reduce content to fit within budget using section-boundary truncation.
- */
-export function reduceToFit(content: string, budgetChars: number): TruncationResult {
-  if (!content || content.length <= budgetChars) {
-    return { content, droppedSections: 0 };
-  }
-  return truncateAtSectionBoundary(content, budgetChars);
-}
-
 // ─── Internal helpers ────────────────────────────────────────────────────────
 
 /**

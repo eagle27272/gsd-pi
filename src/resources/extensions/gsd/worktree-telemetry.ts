@@ -197,27 +197,6 @@ export function emitAutoExit(
   }));
 }
 
-export function emitWorktreeSync(
-  projectRoot: string,
-  milestoneId: string,
-  meta: {
-    flowId?: string;
-    filesCopied?: number;
-    bytesCopied?: number;
-    commitsAhead?: number;
-    worktreeAgeMs?: number;
-  },
-): void {
-  emitJournalEvent(projectRoot, baseEntry("worktree-sync", {
-    milestoneId,
-    flowId: meta.flowId,
-    filesCopied: meta.filesCopied,
-    bytesCopied: meta.bytesCopied,
-    commitsAhead: meta.commitsAhead,
-    worktreeAgeMs: meta.worktreeAgeMs,
-  }));
-}
-
 export function emitCanonicalRootRedirect(
   projectRoot: string,
   milestoneId: string,

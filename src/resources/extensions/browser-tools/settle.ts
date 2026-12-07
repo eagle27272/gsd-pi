@@ -35,18 +35,6 @@ export async function ensureMutationCounter(p: Page): Promise<void> {
 	});
 }
 
-export async function readMutationCounter(p: Page): Promise<number> {
-	try {
-		return await p.evaluate(() => {
-			const w = window as unknown as Record<string, unknown>;
-			const value = w.__piMutationCounter;
-			return typeof value === "number" ? value : 0;
-		});
-	} catch {
-		return 0;
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Focus descriptor (for focus-stability checks)
 // ---------------------------------------------------------------------------

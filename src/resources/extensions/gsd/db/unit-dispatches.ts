@@ -529,17 +529,3 @@ export function getActiveForWorker(workerId: string): UnitDispatchRow | null {
   return row ?? null;
 }
 
-/**
- * Fetch dispatches for a milestone filtered by status. Useful for janitors
- * + dashboards.
- */
-export function getDispatchesByStatus(
-  milestoneId: string,
-  status: DispatchStatus,
-): UnitDispatchRow[] {
-  if (!isDbAvailable()) return [];
-  const db = _getAdapter()!;
-  return db.prepare(
-    `SELECT * FROM unit_dispatches WHERE milestone_id = :mid AND status = :status ORDER BY id`,
-  ).all({ ":mid": milestoneId, ":status": status }) as unknown as UnitDispatchRow[];
-}

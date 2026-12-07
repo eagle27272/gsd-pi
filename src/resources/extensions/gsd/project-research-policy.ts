@@ -3,12 +3,10 @@ import { join } from "node:path";
 
 import { atomicWriteSync } from "./atomic-write.js";
 import {
-  classifyMilestoneScope,
   type ScopeClassificationResult,
 } from "./milestone-scope-classifier.js";
 import { clearParseCache } from "./files.js";
 import { gsdRoot, clearPathCache } from "./paths.js";
-import { parseProject, parseRequirements } from "./schemas/parsers.js";
 
 export const PROJECT_RESEARCH_DIMENSIONS = ["STACK", "FEATURES", "ARCHITECTURE", "PITFALLS"] as const;
 export const PROJECT_RESEARCH_BLOCKER = "PROJECT-RESEARCH-BLOCKER.md";
@@ -56,9 +54,6 @@ function runtimeDir(basePath: string): string {
   return join(gsdRoot(basePath), "runtime");
 }
 
-function researchDecisionPath(basePath: string): string {
-  return join(runtimeDir(basePath), "research-decision.json");
-}
 
 function clearResearchCaches(): void {
   clearPathCache();
@@ -75,65 +70,7 @@ function writeIfMissing(path: string, content: string): boolean {
   return true;
 }
 
-function markdownTitle(content: string): string {
-  return content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? "Project";
-}
 
-function selectedSections(sections: Record<string, string>): string {
-  return [
-    "What This Is",
-    "Core Value",
-    "Current State",
-    "Architecture / Key Patterns",
-    "Constraints",
-    "Milestone Sequence",
-  ]
-    .map((name) => sections[name] ?? "")
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-export function classifyProjectResearchScope(
-  projectContent: string,
-  requirementsContent: string,
-): ProjectResearchClassification {
-  const project = parseProject(projectContent);
-  const requirements = parseRequirements(requirementsContent);
-  const activeRequirements = requirements.requirements.filter((r) =>
-    r.status === "active" || r.parentSection === "Active"
-  );
-  const activeCapabilities = activeRequirements.filter((r) =>
-    r.class !== "constraint" && r.class !== "anti-feature"
-  );
-  const requirementCoverage = activeRequirements
-    .map((r) => [
-      r.id,
-      r.title,
-      r.class,
-      r.status,
-      r.description,
-      r.notes,
-    ].filter(Boolean).join(" — "))
-    .join("\n");
-
-  const result = classifyMilestoneScope({
-    title: markdownTitle(projectContent),
-    vision: selectedSections(project.sections),
-    successCriteria: activeCapabilities.map((r) => `${r.title}: ${r.description}`),
-    definitionOfDone: activeCapabilities.map((r) => r.validation).filter(Boolean),
-    requirementCoverage: [
-      requirementCoverage,
-      Object.entries(requirements.coverageSummary)
-        .map(([key, value]) => `${key}: ${value}`)
-        .join("\n"),
-    ].filter(Boolean).join("\n\n"),
-  });
-
-  return {
-    ...result,
-    source: "project-research",
-  };
-}
 
 export function getProjectResearchStatus(basePath: string): ProjectResearchStatus {
   const dir = researchDir(basePath);
@@ -168,25 +105,6 @@ export function getProjectResearchStatus(basePath: string): ProjectResearchStatu
     blockerDimensions,
     hasRealResearch: completedDimensions.length > 0,
   };
-}
-
-export function writeProjectResearchAutoSkipDecision(
-  basePath: string,
-  classification: ProjectResearchClassification,
-): void {
-  atomicWriteSync(
-    researchDecisionPath(basePath),
-    JSON.stringify({
-      decision: "skip",
-      decided_at: new Date().toISOString(),
-      source: "project-research-fast-path",
-      previous_source: "workflow-preferences",
-      reason: "trivial-static-local-project",
-      classifier_variant: classification.variant,
-      classifier_reasons: classification.reasons,
-    }, null, 2) + "\n",
-    "utf-8",
-  );
 }
 
 export function clearProjectResearchInflightMarker(basePath: string): void {

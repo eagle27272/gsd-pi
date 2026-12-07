@@ -7,7 +7,7 @@
 
 import { splitFrontmatter, parseFrontmatterMap } from "../shared/frontmatter.js";
 import { parse as parseYaml } from "yaml";
-import { getDeclaredUatType, isPartialEligibleUatType, type UatType } from "./uat-policy.js";
+import { isPartialEligibleUatType, type UatType } from "./uat-policy.js";
 
 function normalizeVerdict(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -133,12 +133,3 @@ export function isValidMilestoneVerdict(verdict: string): verdict is ValidationV
 
 // ── UAT type helper ─────────────────────────────────────────────────────
 
-/**
- * Extract the UAT type from content, defaulting to `"artifact-driven"`.
- *
- * The `"artifact-driven"` fallback is the original default used throughout
- * the codebase when a UAT file has no parseable UAT mode declaration.
- */
-export function getUatType(content: string): UatType {
-  return getDeclaredUatType(content);
-}

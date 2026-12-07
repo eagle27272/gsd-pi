@@ -485,13 +485,6 @@ export function isSliceParallelActive(basePath?: string): boolean {
 }
 
 /**
- * Get current slice orchestrator state (read-only snapshot).
- */
-export function getSliceOrchestratorState(): SliceOrchestratorState | null {
-  return sliceState;
-}
-
-/**
  * Start parallel execution for eligible slices within a milestone.
  *
  * For each eligible slice: create a worktree, spawn `gsd headless --json auto`
@@ -608,39 +601,6 @@ export async function startSliceParallel(
 }
 
 /**
- * Stop all slice-parallel workers and deactivate.
- */
-export function stopSliceParallel(): void {
-  if (!sliceState) return;
-  const basePath = sliceState.basePath;
-
-  for (const worker of sliceState.workers.values()) {
-    try {
-      if (worker.process) {
-        worker.process.kill("SIGTERM");
-      } else if (worker.state === "running" && isRecoveredSliceWorkerAlive(worker)) {
-        process.kill(worker.pid, "SIGTERM");
-      }
-    } catch { /* already dead */ }
-    worker.cleanup?.();
-    worker.cleanup = undefined;
-    worker.process = null;
-    worker.state = "stopped";
-
-    // Clean up worktree created for this worker
-    const wtName = `${worker.milestoneId}-${worker.sliceId}`;
-    try {
-      removeWorktree(sliceState.basePath, wtName, { deleteBranch: true, force: true });
-    } catch { /* best-effort cleanup */ }
-  }
-
-  sliceState.active = false;
-  // Clear persisted state — clean shutdown means no recovery on next start.
-  // (Issue #4980 HIGH-8)
-  removeSliceStateFile(basePath);
-}
-
-/**
  * Get aggregate cost across all slice workers.
  */
 export function getSliceAggregateCost(): number {
@@ -650,27 +610,6 @@ export function getSliceAggregateCost(): number {
     total += w.cost;
   }
   return total;
-}
-
-/**
- * Check if budget ceiling has been exceeded.
- */
-export function isSliceBudgetExceeded(): boolean {
-  if (!sliceState?.budgetCeiling) return false;
-  return getSliceAggregateCost() >= sliceState.budgetCeiling;
-}
-
-/**
- * Reset module state (for testing).
- */
-export function resetSliceOrchestrator(): void {
-  if (sliceState) {
-    for (const w of sliceState.workers.values()) {
-      w.cleanup?.();
-    }
-  }
-  sliceState = null;
-  lastPersistTs = 0;
 }
 
 // ─── Internal: Conflict Filtering ──────────────────────────────────────────

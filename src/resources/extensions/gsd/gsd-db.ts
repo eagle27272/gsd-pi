@@ -808,13 +808,6 @@ export function updateSliceStatus(milestoneId: string, sliceId: string, status: 
   applyStatusTransition({ entity: "slice", milestoneId, sliceId, status, completedAt, preserveCompletion });
 }
 
-export function setTaskSummaryMd(milestoneId: string, sliceId: string, taskId: string, md: string): void {
-  if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
-  transaction(() => getDbOrNull()!.prepare(
-    `UPDATE tasks SET full_summary_md = :md WHERE milestone_id = :mid AND slice_id = :sid AND id = :tid`,
-  ).run({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId, ":md": md }));
-}
-
 export function clearTaskSummaryProjectionState(milestoneId: string, sliceId: string, taskId: string): void {
   if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
   transaction(() => {
@@ -1323,51 +1316,6 @@ export function deleteAssessmentByScope(milestoneId: string, scope: string): voi
   transaction(() => getDbOrNull()!.prepare(
     `DELETE FROM assessments WHERE milestone_id = :mid AND scope = :scope`,
   ).run({ ":mid": milestoneId, ":scope": scope }));
-}
-
-export function deleteVerificationEvidence(milestoneId: string, sliceId: string, taskId: string): void {
-  if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
-  transaction(() => getDbOrNull()!.prepare(
-    `DELETE FROM verification_evidence WHERE milestone_id = :mid AND slice_id = :sid AND task_id = :tid`,
-  ).run({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId }));
-}
-
-export function deleteTask(milestoneId: string, sliceId: string, taskId: string): void {
-  if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
-  transaction(() => {
-    // Must delete verification_evidence first (FK constraint)
-    getDbOrNull()!!.prepare(
-      `DELETE FROM verification_evidence WHERE milestone_id = :mid AND slice_id = :sid AND task_id = :tid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM quality_gates WHERE milestone_id = :mid AND slice_id = :sid AND task_id = :tid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM tasks WHERE milestone_id = :mid AND slice_id = :sid AND id = :tid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId });
-  });
-}
-
-export function deleteSlice(milestoneId: string, sliceId: string): void {
-  if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
-  transaction(() => {
-    // Cascade-style manual deletion: evidence → tasks → dependencies → slice
-    getDbOrNull()!!.prepare(
-      `DELETE FROM verification_evidence WHERE milestone_id = :mid AND slice_id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM tasks WHERE milestone_id = :mid AND slice_id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM slice_dependencies WHERE milestone_id = :mid AND slice_id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM slice_dependencies WHERE milestone_id = :mid AND depends_on_slice_id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-    getDbOrNull()!!.prepare(
-      `DELETE FROM slices WHERE milestone_id = :mid AND id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-  });
 }
 
 export function deleteMilestone(milestoneId: string): void {

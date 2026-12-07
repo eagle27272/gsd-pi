@@ -180,22 +180,3 @@ export function skipSliceCascade(milestoneId: string, sliceId: string): SkipSlic
   return outcome;
 }
 
-/**
- * Reset a slice to "active" and all of its tasks to "pending" in one commit,
- * clearing completion timestamps. Equivalent to the historical per-task
- * updateTaskStatus loop + updateSliceStatus in undo's reset-slice, but atomic:
- * an interruption can no longer leave some tasks reset and others not.
- */
-export function resetSliceCascade(milestoneId: string, sliceId: string): void {
-  if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
-  transaction(() => {
-    getDbOrNull()!.prepare(
-      `UPDATE tasks SET status = 'pending', completed_at = NULL
-       WHERE milestone_id = :mid AND slice_id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-    getDbOrNull()!.prepare(
-      `UPDATE slices SET status = 'active', completed_at = NULL
-       WHERE milestone_id = :mid AND id = :sid`,
-    ).run({ ":mid": milestoneId, ":sid": sliceId });
-  });
-}

@@ -346,6 +346,3 @@ export function createWorktreeSafetyModule(
   };
 }
 
-export function createFsOnlyWorktreeSafetyModule(): WorktreeSafetyModule {
-  return createWorktreeSafetyModule(fsOnlyDeps);
-}
