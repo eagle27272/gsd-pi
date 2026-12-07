@@ -43,6 +43,10 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # require-tests.sh resolves the source PR's branch from the queue PR
+          # title, because the queue branch name is an opaque hash.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
 
   build-and-test:
     if: startsWith(github.head_ref, 'mergify/merge-queue/')
