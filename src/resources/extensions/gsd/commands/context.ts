@@ -7,12 +7,6 @@ import { showNextAction } from "../../shared/tui.js";
 import { handleStatus } from "./handlers/core.js";
 import { homedir } from "node:os";
 
-export interface GsdDispatchContext {
-  ctx: ExtensionCommandContext;
-  pi: ExtensionAPI;
-  trimmed: string;
-}
-
 /**
  * Typed error for when GSD is run outside a valid project directory.
  * Command handlers catch this to show a friendly message instead of a raw exception.

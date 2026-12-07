@@ -46,9 +46,6 @@ export const UNIVERSAL_TOOL_HOOKS = ["tool_execution_start", "tool_execution_end
  */
 export const NATIVE_ONLY_TOOL_HOOKS = ["tool_call", "tool_result"] as const;
 
-export type UniversalToolHook = (typeof UNIVERSAL_TOOL_HOOKS)[number];
-export type NativeOnlyToolHook = (typeof NATIVE_ONLY_TOOL_HOOKS)[number];
-
 // Non-tool lifecycle events (session_start, agent_end, message_update, ...)
 // are intentionally NOT classified here: they are emitted by the session
 // host / extension runner independent of tool execution, so the external

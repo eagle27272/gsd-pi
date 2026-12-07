@@ -258,8 +258,6 @@ export function setDialogLogs(logs: DialogEntry[]): void { _dialogLogs = logs; }
 // 9. pendingCriticalRequestsByPage (WeakMap — can't be reassigned, just cleared by replacing)
 let _pendingCriticalRequestsByPage = new WeakMap<Page, number>();
 export function getPendingCriticalRequestsByPage(): WeakMap<Page, number> { return _pendingCriticalRequestsByPage; }
-export function resetPendingCriticalRequestsByPage(): void { _pendingCriticalRequestsByPage = new WeakMap(); }
-
 // 10. currentRefMap
 let _currentRefMap: Record<string, RefNode> = {};
 export function getCurrentRefMap(): Record<string, RefNode> { return _currentRefMap; }

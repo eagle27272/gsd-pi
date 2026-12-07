@@ -226,33 +226,3 @@ export function formatLLMContext(
 // Multi-Page Formatting
 // =============================================================================
 
-/**
- * Format multiple page extractions compactly.
- */
-export function formatMultiplePages(
-  pages: Array<{
-    url: string;
-    title?: string;
-    content: string;
-    charCount: number;
-    error?: string;
-  }>
-): string {
-  const parts: string[] = [];
-
-  for (const page of pages) {
-    const domain = extractDomain(page.url);
-    if (page.error) {
-      parts.push(`[✗] ${domain}: ${page.error}`);
-    } else {
-      const title = page.title ? ` — ${page.title}` : "";
-      parts.push(`[✓] ${domain}${title} (${page.charCount.toLocaleString()} chars)`);
-      parts.push(page.url);
-      parts.push("---");
-      parts.push(page.content);
-    }
-    parts.push(""); // separator
-  }
-
-  return parts.join("\n");
-}

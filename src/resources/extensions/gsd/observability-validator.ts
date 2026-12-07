@@ -412,23 +412,6 @@ export async function validatePlanBoundary(basePath: string, milestoneId: string
   return issues;
 }
 
-export async function validateExecuteBoundary(basePath: string, milestoneId: string, sliceId: string, taskId: string): Promise<ValidationIssue[]> {
-  const issues: ValidationIssue[] = [];
-  const slicePlan = resolveSliceFile(basePath, milestoneId, sliceId, "PLAN");
-  if (slicePlan) {
-    const content = await loadFile(slicePlan);
-    if (content) issues.push(...validateSlicePlanContent(slicePlan, content));
-  }
-
-  const taskPlan = resolveTaskFile(basePath, milestoneId, sliceId, taskId, "PLAN");
-  if (taskPlan) {
-    const content = await loadFile(taskPlan);
-    if (content) issues.push(...validateTaskPlanContent(taskPlan, content));
-  }
-
-  return issues;
-}
-
 export async function validateCompleteBoundary(basePath: string, milestoneId: string, sliceId: string): Promise<ValidationIssue[]> {
   const issues: ValidationIssue[] = [];
   const tasksDir = resolveTasksDir(basePath, milestoneId, sliceId);
@@ -453,12 +436,3 @@ export async function validateCompleteBoundary(basePath: string, milestoneId: st
   return issues;
 }
 
-export function formatValidationIssues(issues: ValidationIssue[], limit: number = 4): string {
-  if (issues.length === 0) return "";
-  const lines = issues.slice(0, limit).map(issue => {
-    const fileName = issue.file.split("/").pop() || issue.file;
-    return `- ${fileName}: ${issue.message}`;
-  });
-  if (issues.length > limit) lines.push(`- ...and ${issues.length - limit} more`);
-  return lines.join("\n");
-}

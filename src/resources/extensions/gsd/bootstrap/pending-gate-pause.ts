@@ -1,6 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@gsd/pi-coding-agent";
 
-import { getPendingGate } from "./write-gate.js";
 
 let pauseScheduledForTurn = false;
 
@@ -31,12 +30,3 @@ export async function maybePauseAutoForApprovalGate(
 	return true;
 }
 
-/** @deprecated use maybePauseAutoForApprovalGate */
-export async function maybePauseAutoForPendingDiscussionGate(
-	ctx: ExtensionContext,
-	pi: ExtensionAPI,
-	basePath: string,
-	notifyMessage: string,
-): Promise<boolean> {
-	return maybePauseAutoForApprovalGate(ctx, pi, Boolean(getPendingGate(basePath)), notifyMessage);
-}

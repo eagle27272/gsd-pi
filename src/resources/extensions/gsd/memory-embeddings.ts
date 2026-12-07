@@ -7,7 +7,6 @@
 // When embeddings are unavailable, all calls become no-ops and
 // queryMemoriesRanked falls back to keyword-only scoring.
 
-import type { ExtensionContext } from "@gsd/pi-coding-agent";
 
 import { _getAdapter, isDbAvailable, upsertMemoryEmbedding, deleteMemoryEmbedding } from "./gsd-db.js";
 import { logWarning } from "./workflow-logger.js";
@@ -15,10 +14,6 @@ import { logWarning } from "./workflow-logger.js";
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type EmbedFn = (texts: string[]) => Promise<Float32Array[]>;
-
-export interface EmbeddingModelInfo {
-  id: string;
-}
 
 export interface MemoryEmbeddingRow {
   memoryId: string;
@@ -29,44 +24,6 @@ export interface MemoryEmbeddingRow {
 
 // ─── Model selection ────────────────────────────────────────────────────────
 
-const EMBEDDING_ID_HINTS = [
-  "embed",
-  "embedding",
-  "voyage",
-  "text-embedding",
-  "nomic",
-  "jina-embed",
-  "bge",
-  "mxbai-embed",
-];
-
-/**
- * Try to build an embedding function from the model registry. Returns null
- * when no embedding-capable model is obvious from the registry metadata.
- *
- * NOTE: the Pi SDK doesn't yet expose a dedicated embeddings API for every
- * provider. This implementation currently targets Anthropic / OpenAI-shaped
- * SDKs: when the caller has direct API access via `ctx.modelRegistry`, they
- * can wire this up by providing an `embedFn` override. We ship the hint-based
- * detection here so future providers can plug in without touching callers.
- */
-export function buildEmbeddingFn(ctx: ExtensionContext): EmbedFn | null {
-  try {
-    const available = ctx.modelRegistry?.getAvailable?.();
-    if (!available || available.length === 0) return null;
-    const candidate = available.find((model) => {
-      const id = typeof model?.id === "string" ? model.id.toLowerCase() : "";
-      return EMBEDDING_ID_HINTS.some((hint) => id.includes(hint));
-    });
-    if (!candidate) return null;
-    // We don't currently have a provider-neutral embedding call in Pi; the
-    // detection surface is in place so wiring can happen once Pi offers it.
-    return null;
-  } catch (err) {
-    logWarning("memory-embeddings", `model discovery failed: ${(err as Error).message}`);
-    return null;
-  }
-}
 
 // ─── Vector (de)serialization ───────────────────────────────────────────────
 

@@ -49,11 +49,6 @@ export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
 
 const STEP_INDEX = new Map(ONBOARDING_STEPS.map((s, i) => [s.id, i]))
 
-export function getStep(id: string): OnboardingStepDef | undefined {
-  const idx = STEP_INDEX.get(id as OnboardingStepId)
-  return idx === undefined ? undefined : ONBOARDING_STEPS[idx]
-}
-
 export function isValidStepId(id: string): id is OnboardingStepId {
   return STEP_INDEX.has(id as OnboardingStepId)
 }
@@ -83,18 +78,6 @@ export function nearestResumeStep(lastResumePoint: string | null, completedSteps
 
 export function getLlmProviders(): ProviderInfo[] {
   return PROVIDER_REGISTRY.filter(p => p.category === "llm")
-}
-
-export function getToolProviders(): ProviderInfo[] {
-  return PROVIDER_REGISTRY.filter(p => p.category === "tool")
-}
-
-export function getSearchProviders(): ProviderInfo[] {
-  return PROVIDER_REGISTRY.filter(p => p.category === "search")
-}
-
-export function getRemoteProviders(): ProviderInfo[] {
-  return PROVIDER_REGISTRY.filter(p => p.category === "remote")
 }
 
 /** Provider IDs that count as "the user has an LLM configured" for shouldRunOnboarding. */

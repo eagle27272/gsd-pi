@@ -48,21 +48,6 @@ function loadNative(): typeof nativeModule {
   return nativeModule;
 }
 
-/**
- * Native-backed frontmatter splitting.
- * Returns [parsedMetadata, body] where parsedMetadata is the parsed key-value map.
- */
-export function nativeSplitFrontmatter(content: string): { metadata: Record<string, unknown>; body: string } | null {
-  const native = loadNative();
-  if (!native) return null;
-
-  const result = native.parseFrontmatter(content);
-  return {
-    metadata: JSON.parse(result.metadata) as Record<string, unknown>,
-    body: result.body,
-  };
-}
-
 /** Sentinel value indicating the native module is not available. */
 const NATIVE_UNAVAILABLE = Symbol('native-unavailable');
 
@@ -117,24 +102,6 @@ export interface BatchParsedFile {
   body: string;
   sections: Record<string, string>;
   rawContent: string;
-}
-
-/**
- * Batch-parse all .md files in a .gsd/ directory tree using the native parser.
- * Returns null if native module unavailable.
- */
-export function nativeBatchParseGsdFiles(directory: string): BatchParsedFile[] | null {
-  const native = loadNative();
-  if (!native) return null;
-
-  const result = native.batchParseGsdFiles(directory);
-  return result.files.map(f => ({
-    path: f.path,
-    metadata: JSON.parse(f.metadata) as Record<string, unknown>,
-    body: f.body,
-    sections: JSON.parse(f.sections) as Record<string, string>,
-    rawContent: f.rawContent,
-  }));
 }
 
 /**

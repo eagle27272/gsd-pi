@@ -75,32 +75,3 @@ export interface MarkdownPhaseDispatchOptions {
   workflowContent: string;
 }
 
-/**
- * Build and dispatch the `workflow-start.md` prompt for a markdown-phase plugin.
- * Returns the prompt that was sent (useful for tests).
- */
-export function dispatchMarkdownPhase(
-  opts: MarkdownPhaseDispatchOptions,
-  pi: ExtensionAPI,
-): string {
-  const prompt = loadPrompt("workflow-start", {
-    templateId: opts.templateId,
-    templateName: opts.templateName,
-    templateDescription: opts.templateDescription,
-    phases: opts.phases.join(" → "),
-    complexity: opts.complexity,
-    artifactDir: opts.artifactDir || "(none)",
-    branch: opts.branch,
-    description: opts.description || "(none provided)",
-    issueRef: opts.issueRef || "(none)",
-    date: opts.date,
-    workflowContent: opts.workflowContent,
-  });
-
-  pi.sendMessage(
-    { customType: "gsd-workflow-template", content: prompt, display: false },
-    { triggerTurn: true },
-  );
-
-  return prompt;
-}

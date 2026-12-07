@@ -375,12 +375,6 @@ export function isAwaitingUserInput(messages: unknown[] | undefined): boolean {
   return hasApprovalQuestion(text);
 }
 
-export function isAwaitingApprovalBoundary(messages: unknown[] | undefined): boolean {
-  // With no unit type, classification reduces to the approval detectors —
-  // exactly the approval boundary.
-  return shouldPauseForQuestion(undefined, messages);
-}
-
 // ── Approval gate ids + explicit responses (moved from user-input-boundary) ─
 
 export function approvalGateIdForUnit(

@@ -11,7 +11,6 @@ import {
   readWorktreeEventLogPath,
   workflowEventLogPath,
   writeWorkflowEventLog,
-  writeWorktreeEventLog,
 } from "./workflow-event-ledger.js";
 import {
   transaction,
@@ -322,33 +321,6 @@ export function detectConflicts(
   return conflicts;
 }
 
-function rewriteDivergedEventsForEntity(
-  divergedEvents: WorkflowEvent[],
-  entityType: string,
-  entityId: string,
-  replacementEvents: WorkflowEvent[],
-): WorkflowEvent[] {
-  const rewritten: WorkflowEvent[] = [];
-  let inserted = false;
-
-  for (const event of divergedEvents) {
-    const key = extractEntityKey(event);
-    if (key?.type === entityType && key.id === entityId) {
-      if (!inserted) {
-        rewritten.push(...replacementEvents);
-        inserted = true;
-      }
-      continue;
-    }
-    rewritten.push(event);
-  }
-
-  if (!inserted) {
-    rewritten.push(...replacementEvents);
-  }
-
-  return rewritten;
-}
 
 // ─── writeConflictsFile ───────────────────────────────────────────────────────
 
@@ -596,76 +568,6 @@ function parseEventBlock(block: string): WorkflowEvent[] {
     i++;
   }
   return events;
-}
-
-/**
- * Resolve a single conflict by picking one side's events.
- * Replays the picked events through the DB helpers, rewrites the chosen side's
- * event log so the conflict is durable, and updates or removes CONFLICTS.md.
- *
- * When the last conflict is resolved, non-conflicting events from both sides
- * are also replayed (they were blocked by the all-or-nothing D-04 rule).
- */
-export function resolveConflict(
-  basePath: string,
-  worktreeBasePath: string,
-  entityKey: string,  // e.g. "task:T01"
-  pick: "main" | "worktree",
-): void {
-  const conflicts = listConflicts(basePath);
-  const colonIdx = entityKey.indexOf(":");
-  const entityType = entityKey.slice(0, colonIdx);
-  const entityId = entityKey.slice(colonIdx + 1);
-
-  const idx = conflicts.findIndex((c) => c.entityType === entityType && c.entityId === entityId);
-  if (idx === -1) throw new Error(`No conflict found for entity ${entityKey}`);
-
-  const conflict = conflicts[idx]!;
-  const eventsToReplay = pick === "main" ? conflict.mainSideEvents : conflict.worktreeSideEvents;
-
-  const mainLogPath = workflowEventLogPath(basePath);
-  const wtLogPath = readWorktreeEventLogPath(worktreeBasePath);
-  const mainEvents = readEvents(mainLogPath);
-  const wtEvents = readEvents(wtLogPath);
-  const forkPoint = findForkPoint(mainEvents, wtEvents);
-  const mainBaseEvents = mainEvents.slice(0, forkPoint + 1);
-  const wtBaseEvents = wtEvents.slice(0, forkPoint + 1);
-  const mainDiverged = mainEvents.slice(forkPoint + 1);
-  const wtDiverged = wtEvents.slice(forkPoint + 1);
-
-  const rewrittenTargetEvents = pick === "main"
-    ? rewriteDivergedEventsForEntity(wtDiverged, entityType, entityId, eventsToReplay)
-    : rewriteDivergedEventsForEntity(mainDiverged, entityType, entityId, eventsToReplay);
-
-  const targetBasePath = pick === "main" ? worktreeBasePath : basePath;
-  const targetBaseEvents = pick === "main" ? wtBaseEvents : mainBaseEvents;
-  if (pick === "main") {
-    writeWorktreeEventLog(targetBasePath, targetBaseEvents.concat(rewrittenTargetEvents));
-  } else {
-    writeWorkflowEventLog(targetBasePath, targetBaseEvents.concat(rewrittenTargetEvents));
-  }
-
-  // Replay resolved events through the DB (updates DB state)
-  openWorkflowDatabasePath(resolveGsdPathContract(basePath).projectDb);
-  replayEvents(eventsToReplay);
-  invalidateStateCache();
-  clearPathCache();
-  clearParseCache();
-
-  // Remove resolved conflict from list
-  conflicts.splice(idx, 1);
-
-  if (conflicts.length === 0) {
-    // All conflicts resolved — remove CONFLICTS.md and re-run reconciliation
-    // to pick up non-conflicting events that were blocked by D-04 all-or-nothing.
-    removeConflictsFile(basePath);
-    if (worktreeBasePath) {
-      reconcileWorktreeLogs(basePath, worktreeBasePath);
-    }
-  } else {
-    // Re-write CONFLICTS.md with remaining conflicts
-    writeConflictsFile(basePath, conflicts, worktreeBasePath);
-  }
 }
 
 /**

@@ -802,10 +802,6 @@ export function registryGetActive(registry: PageRegistry): PageEntry {
   return entry;
 }
 
-export function registryGetPage(registry: PageRegistry, pageId: number): PageEntry | null {
-  return registry.pages.find((p) => p.id === pageId) ?? null;
-}
-
 export function registryListPages(registry: PageRegistry): PageListEntry[] {
   return registry.pages.map((entry) => ({
     id: entry.id,
@@ -941,17 +937,6 @@ export function computeStructuralSignature(tag: string, role: string, childTags:
     h = ((h << 5) - h + input.charCodeAt(i)) | 0;
   }
   return (h >>> 0).toString(16);
-}
-
-export function matchFingerprint(
-  stored: { contentHash?: string; structuralSignature?: string },
-  candidate: { contentHash?: string; structuralSignature?: string },
-): boolean {
-  if (!stored || !candidate) return false;
-  if (!stored.contentHash || !stored.structuralSignature) return false;
-  if (!candidate.contentHash || !candidate.structuralSignature) return false;
-  return stored.contentHash === candidate.contentHash &&
-    stored.structuralSignature === candidate.structuralSignature;
 }
 
 // ---------------------------------------------------------------------------
