@@ -62,13 +62,6 @@ export function resolveBundledGsdCliPath(env: NodeJS.ProcessEnv = process.env): 
   return null;
 }
 
-export function buildProjectWorkflowMcpServerConfig(
-  projectRoot: string,
-  env: NodeJS.ProcessEnv = process.env,
-): ProjectMcpServerConfig {
-  return buildProjectWorkflowMcpServerSpec(projectRoot, env).server;
-}
-
 function buildProjectWorkflowMcpServerSpec(
   projectRoot: string,
   env: NodeJS.ProcessEnv = process.env,

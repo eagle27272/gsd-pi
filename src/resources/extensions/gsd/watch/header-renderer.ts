@@ -178,19 +178,6 @@ export interface HeaderData {
 }
 
 /**
- * Gather all header data from filesystem and preferences.
- */
-export function gatherHeaderData(projectRoot: string): HeaderData {
-  const model = readModelFromPreferences();
-  const provider = deriveProvider(model);
-  const directory = shortenPath(projectRoot);
-  const branch = readGitBranch(projectRoot);
-  const mcpServers = readMcpServerNames(projectRoot);
-
-  return { model, provider, directory, branch, mcpServers };
-}
-
-/**
  * Build an info panel line: "Label     value" with proper padding.
  * Returns empty string if value is empty.
  */

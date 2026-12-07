@@ -11,7 +11,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { atomicWriteSync, removeProjectionFileSync } from "./atomic-write.js";
+import { atomicWriteSync } from "./atomic-write.js";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { buildMilestoneFileName, canonicalPhaseDirName, gsdRoot, milestonesDir, resolveMilestonePath, resolveSliceFile, targetSliceFile } from "./paths.js";
@@ -238,18 +238,6 @@ export function readBacktrackTrigger(basePath: string): {
   } catch {
     return null;
   }
-}
-
-/**
- * Remove the backtrack trigger after it has been processed.
- */
-export function clearBacktrackTrigger(basePath: string): void {
-  const triggerPath = join(gsdRoot(basePath), "BACKTRACK-TRIGGER.md");
-  try {
-    if (existsSync(triggerPath)) {
-      removeProjectionFileSync(triggerPath);
-    }
-  } catch { /* best-effort */ }
 }
 
 // ─── File Overlap Detection ───────────────────────────────────────────────────

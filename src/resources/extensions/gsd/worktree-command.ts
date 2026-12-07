@@ -37,7 +37,6 @@ import { join } from "node:path";
 import { removeProjectionFileSync, removeProjectionTreeSync } from "./atomic-write.js";
 import {
   clearWorktreeOriginalCwd,
-  ensureWorktreeOriginalCwdFromPath,
   getActiveWorktreeName,
   getWorktreeOriginalCwd,
   setWorktreeOriginalCwd,
@@ -61,56 +60,6 @@ export async function reconcileWorktreeDbBeforeManualMerge(
   return reconcileWorktreeDb(mainDbPath, worktreeDbPath).conflicts;
 }
 
-/**
- * Tracks the original project root so we can switch back.
- * Set when we first chdir into a worktree, cleared on return.
- */
-
-// ─── Shared completions and handler (used by both /worktree and /wt) ────────
-
-function worktreeCompletions(prefix: string) {
-  const parts = prefix.trim().split(/\s+/);
-  const subcommands = ["list", "merge", "remove", "switch", "create", "return"];
-
-  if (parts.length <= 1) {
-    const partial = parts[0] ?? "";
-    const cmdCompletions = subcommands
-      .filter(cmd => cmd.startsWith(partial))
-      .map(cmd => ({ value: cmd, label: cmd }));
-    try {
-      const mainBase = getWorktreeOriginalCwd() ?? process.cwd();
-      const existing = listWorktrees(mainBase);
-      const nameCompletions = existing
-        .filter(wt => wt.name.startsWith(partial))
-        .map(wt => ({ value: wt.name, label: wt.name }));
-      return [...cmdCompletions, ...nameCompletions];
-    } catch {
-      return cmdCompletions;
-    }
-  }
-
-  if ((parts[0] === "merge" || parts[0] === "remove" || parts[0] === "switch" || parts[0] === "create") && parts.length <= 2) {
-    const namePrefix = parts[1] ?? "";
-    try {
-      const mainBase = getWorktreeOriginalCwd() ?? process.cwd();
-      const existing = listWorktrees(mainBase);
-      const nameCompletions = existing
-        .filter(wt => wt.name.startsWith(namePrefix))
-        .map(wt => ({ value: `${parts[0]} ${wt.name}`, label: wt.name }));
-
-      // Add "all" option for remove
-      if (parts[0] === "remove" && "all".startsWith(namePrefix)) {
-        nameCompletions.push({ value: "remove all", label: "all" });
-      }
-
-      return nameCompletions;
-    } catch {
-      return [];
-    }
-  }
-
-  return [];
-}
 
 async function worktreeHandler(
   args: string,
@@ -244,31 +193,6 @@ export async function handleWorktreeCommand(
   alias: string,
 ): Promise<void> {
   await worktreeHandler(args, ctx, pi, alias);
-}
-
-export function registerWorktreeCommand(pi: ExtensionAPI): void {
-  // Restore worktree state after /reload.
-  // The module-level originalCwd resets to null when extensions are re-loaded,
-  // but process.cwd() is still inside the worktree. Detect this and recover.
-  ensureWorktreeOriginalCwdFromPath();
-
-  pi.registerCommand("worktree", {
-    description: "Git worktrees (also /wt): /worktree <name> | list | merge | remove",
-    getArgumentCompletions: worktreeCompletions,
-
-    async handler(args: string, ctx: ExtensionCommandContext) {
-      await handleWorktreeCommand(args, ctx, pi, "worktree");
-    },
-  });
-
-  // /wt alias — same handler, same completions
-  pi.registerCommand("wt", {
-    description: "Alias for /worktree",
-    getArgumentCompletions: worktreeCompletions,
-    async handler(args: string, ctx: ExtensionCommandContext) {
-      await handleWorktreeCommand(args, ctx, pi, "wt");
-    },
-  });
 }
 
 // ─── Handlers ──────────────────────────────────────────────────────────────

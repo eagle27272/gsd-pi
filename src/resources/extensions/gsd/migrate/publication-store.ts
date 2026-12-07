@@ -18,7 +18,6 @@ import {
   readFileSync,
   realpathSync,
   readdirSync,
-  writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -428,29 +427,6 @@ export function findMigrationPublication(
   });
 }
 
-export function findPendingMigrationPublication(
-  sourcePath: string,
-  targetRoot: string,
-  projectionRootIdentity?: MigrationProjectionRootIdentity,
-): MigrationPublicationRecord | null {
-  const identity = assertProjectionRoot({ targetRoot }, false, projectionRootIdentity);
-  if (identity.rootDevice === null) return null;
-  return withMigrationProjectionRoot(targetRoot, identity, (projectionRoot, handle) => {
-    const root = join(projectionRoot, "migration-applications");
-    if (!handle.pathExists("migration-applications")) return null;
-    const pending = handle.listDirectory("migration-applications")
-      .filter((key) => handle.pathKind(`migration-applications/${requireCanonicalLogicalPath(key)}`) === "directory")
-      .filter((key) => handle.pathExists(`migration-applications/${key}/manifest.json`))
-      .map((key) => ({ key: requireCanonicalLogicalPath(key), path: join(root, key, "manifest.json") }))
-      .map(({ key, path }) => load(path, manifestPath({ targetRoot, publicationKey: key }), projectionRoot, handle))
-      .filter((record) => record.phase !== "complete"
-        && record.sourcePath === resolve(sourcePath)
-        && record.targetRoot === resolve(targetRoot));
-    if (pending.length > 1) throw new Error("multiple migration Applications require publication recovery");
-    return pending[0] ?? null;
-  });
-}
-
 export function migrationPublicationRequestHash(sourcePath: string, stagedGsd: string): string {
   return hashValue({
     legacy: treeHashes(sourcePath),
@@ -699,87 +675,6 @@ export function writeMigrationProjectionFile(
   });
 }
 
-export function removeMigrationProjectionPath(
-  record: Pick<MigrationPublicationRecord, "targetRoot">
-    & Partial<Pick<MigrationPublicationRecord, "projectionRootIdentity">>,
-  logicalPath: string,
-): string | null {
-  const canonical = assertMigrationProjectionTarget(record, logicalPath);
-  const identity = assertProjectionRoot(record, false, record.projectionRootIdentity);
-  const publishedPath = join(record.targetRoot, ".gsd", ...canonical.split("/"));
-  return withMigrationProjectionRoot(record.targetRoot, identity, (_root, handle) => {
-    if (!handle.pathExists(canonical)) return null;
-    if (handle.pathKind(canonical) !== "file") {
-      throw new Error(`migration projection target is an unsupported node at ${logicalPath}`);
-    }
-    handle.removeFile(canonical);
-    assertProjectionRoot(record, false, identity);
-    return dirname(publishedPath);
-  });
-}
-
-export function migrationPublicationProjectionRoot(record: MigrationPublicationRecord): string {
-  return join(publicationDirectory(record.targetRoot, record.publicationKey), "projection");
-}
-
-export function migrationPublicationLegacyPath(record: MigrationPublicationRecord): string {
-  return join(publicationDirectory(record.targetRoot, record.publicationKey), "legacy", "planning");
-}
-
-export function materializeMigrationPublicationEvidence(
-  record: MigrationPublicationRecord,
-  destinationRoot: string,
-): { projectionRoot: string; legacyPath: string } {
-  const projectionRoot = join(destinationRoot, "projection");
-  const legacyPath = join(destinationRoot, "legacy", "planning");
-  withMigrationProjectionRoot(record.targetRoot, record.projectionRootIdentity, (_root, handle) => {
-    for (const entry of record.projectionHashes) {
-      const path = join(projectionRoot, requireCanonicalLogicalPath(entry.logicalPath));
-      if (entry.kind === "directory") {
-        mkdirSync(path, { recursive: true });
-        continue;
-      }
-      const bytes = handle.readFile(`migration-applications/${record.publicationKey}/projection/${entry.logicalPath}`);
-      if (`sha256:${createHash("sha256").update(bytes).digest("hex")}` !== entry.sha256) {
-        throw new Error(`migration publication projection evidence changed at ${entry.logicalPath}`);
-      }
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, bytes);
-    }
-    for (const entry of record.legacyHashes) {
-      const path = join(legacyPath, requireCanonicalLogicalPath(entry.logicalPath));
-      if (entry.kind === "directory") {
-        mkdirSync(path, { recursive: true });
-        continue;
-      }
-      const bytes = handle.readFile(`migration-applications/${record.publicationKey}/legacy/planning/${entry.logicalPath}`);
-      if (`sha256:${createHash("sha256").update(bytes).digest("hex")}` !== entry.sha256) {
-        throw new Error(`migration publication legacy evidence changed at ${entry.logicalPath}`);
-      }
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, bytes);
-    }
-  });
-  return { projectionRoot, legacyPath };
-}
-
-export function syncPublishedMigrationFiles(record: MigrationPublicationRecord): void {
-  withMigrationProjectionRoot(record.targetRoot, record.projectionRootIdentity, (_root, handle) => {
-    const directories = new Set<string>();
-    for (const logicalPath of record.logicalPaths) {
-      const canonical = requireCanonicalLogicalPath(logicalPath);
-      handle.syncFile(canonical);
-      const parts = canonical.split("/");
-      for (let length = parts.length - 1; length > 0; length--) {
-        directories.add(parts.slice(0, length).join("/"));
-      }
-    }
-    for (const directory of [...directories].sort((left, right) => right.length - left.length)) {
-      handle.syncDirectory(directory);
-    }
-  });
-}
-
 export function syncMigrationPublicationOutputs(
   record: MigrationPublicationRecord,
   paths: readonly string[],
@@ -854,33 +749,6 @@ export function syncMigrationPublicationOutputs(
     }
     return files.sort((left, right) => left.logicalPath.localeCompare(right.logicalPath));
   });
-}
-
-export function syncMigrationPublicationDirectories(
-  record: Pick<MigrationPublicationRecord, "targetRoot">
-    & Partial<Pick<MigrationPublicationRecord, "projectionRootIdentity">>,
-  paths: readonly string[],
-): void {
-  const identity = assertProjectionRoot(record, false, record.projectionRootIdentity);
-  withMigrationProjectionRoot(record.targetRoot, identity, (root, handle) => {
-    const lexicalRoot = join(record.targetRoot, ".gsd");
-    for (const entry of new Set(paths)) {
-      const relativePath = relative(lexicalRoot, entry).replaceAll("\\", "/");
-      const path = relativePath.length === 0 ? root : join(root, requireCanonicalLogicalPath(relativePath));
-      if (requireSupportedNode(path) !== "directory") {
-        throw new Error(`migration publication durability target is not a directory: ${entry}`);
-      }
-      if (relativePath.length > 0) handle.syncDirectory(relativePath);
-      else handle.syncRoot();
-    }
-  });
-}
-
-export function updateMigrationPublication(
-  record: MigrationPublicationRecord,
-  update: Partial<MigrationPublicationRecord>,
-): MigrationPublicationRecord {
-  return persist({ ...record, ...update });
 }
 
 /** Completed publications are audit history, not replay state; retain 30 days. */

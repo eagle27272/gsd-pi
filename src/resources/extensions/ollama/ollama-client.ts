@@ -249,17 +249,3 @@ export async function deleteModel(name: string): Promise<void> {
 	}
 }
 
-/**
- * Copy a model to a new name.
- */
-export async function copyModel(source: string, destination: string): Promise<void> {
-	const response = await fetchWithTimeout(`${getOllamaHost()}/api/copy`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ source, destination }),
-	});
-	if (!response.ok) {
-		const text = await response.text();
-		throw new Error(`Ollama /api/copy returned ${response.status}: ${text}`);
-	}
-}

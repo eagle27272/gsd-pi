@@ -1,5 +1,5 @@
 // GSD worktree session state
-import { findWorktreeSegment, projectRootFromWorktreePath } from "./worktree-root.js";
+import { findWorktreeSegment } from "./worktree-root.js";
 
 let originalCwd: string | null = null;
 
@@ -13,13 +13,6 @@ export function setWorktreeOriginalCwd(cwd: string): void {
 
 export function clearWorktreeOriginalCwd(): void {
   originalCwd = null;
-}
-
-export function ensureWorktreeOriginalCwdFromPath(cwd: string = process.cwd()): string | null {
-  if (originalCwd) return originalCwd;
-  const root = projectRootFromWorktreePath(cwd);
-  if (root) originalCwd = root;
-  return originalCwd;
 }
 
 export function getActiveWorktreeName(basePath: string = process.cwd()): string | null {

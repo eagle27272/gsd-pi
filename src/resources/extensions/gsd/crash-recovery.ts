@@ -449,12 +449,3 @@ export function emitOpenUnitEndForUnit(
   }
 }
 
-/**
- * Used by the doctor checks (doctor-runtime-checks.ts, doctor-proactive.ts)
- * to enumerate stale workers across all projects this DB knows about.
- * Phase C pt 2 export — surface for the same diagnostics that previously
- * iterated `auto.lock` files.
- */
-export function findStaleAutoWorker(basePath: string): LockData | null {
-  return readCrashLock(basePath);
-}

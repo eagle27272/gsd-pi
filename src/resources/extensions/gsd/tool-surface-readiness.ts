@@ -35,15 +35,6 @@ export const TOOL_SURFACE_NOT_READY = "workflow tool surface not ready";
 export const TERMINAL_MCP_SERVER_STATUSES = new Set(["failed", "needs-auth", "disabled"]);
 
 /**
- * Marker embedded in the terminal readiness error message. The readiness layer
- * appends it to the terminal branch so the classifier can distinguish a
- * non-self-healing failure (failed/needs-auth/disabled) from the genuinely
- * transient not-yet-connected branches, which all share the
- * {@link TOOL_SURFACE_NOT_READY} prefix.
- */
-export const TOOL_SURFACE_TERMINAL_MARKER = "(terminal)";
-
-/**
  * True when a tool-surface readiness error describes a *terminal* MCP server
  * failure (failed / needs-auth / disabled). These statuses will not self-heal
  * within the session, so they must not be retried as transient — the caller

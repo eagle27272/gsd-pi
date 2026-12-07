@@ -227,17 +227,3 @@ export function deriveCounts(gaps: readonly EvalReviewGapT[]): EvalReviewCountsT
   return counts;
 }
 
-/**
- * Map a numeric overall_score to its verdict literal using the bands from
- * Bands per `docs/user-docs/eval-review.md`: ≥80 PRODUCTION_READY, 60..79 NEEDS_WORK, 40..59 SIGNIFICANT_GAPS,
- * <40 NOT_IMPLEMENTED.
- *
- * @param overall - integer 0..100.
- * @returns a verdict literal.
- */
-export function verdictForScore(overall: number): Verdict {
-  if (overall >= 80) return "PRODUCTION_READY";
-  if (overall >= 60) return "NEEDS_WORK";
-  if (overall >= 40) return "SIGNIFICANT_GAPS";
-  return "NOT_IMPLEMENTED";
-}

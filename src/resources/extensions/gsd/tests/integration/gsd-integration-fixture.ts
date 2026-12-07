@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -78,6 +78,3 @@ export function commitAll(project: GsdIntegrationProject | string, message: stri
   git(project, "commit", "-m", message);
 }
 
-export function cleanupGsdIntegrationProject(project: GsdIntegrationProject | string): void {
-  rmSync(projectRoot(project), { recursive: true, force: true });
-}

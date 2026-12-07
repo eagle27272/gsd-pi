@@ -42,15 +42,6 @@ function cachedReaddirWithTypes(dirPath: string): Dirent[] {
   return entries;
 }
 
-function cachedReaddir(dirPath: string): string[] {
-  const cached = dirListCache.get(dirPath);
-  if (cached) return cached;
-
-  const entries = readdirSync(dirPath);
-  if (dirListCache.size >= DIR_CACHE_MAX) dirListCache.clear();
-  dirListCache.set(dirPath, entries);
-  return entries;
-}
 
 function isExistingFile(path: string): boolean {
   try {
@@ -223,22 +214,6 @@ export function resolveTaskFiles(tasksDir: string, suffix: string): string[] {
       .filter(e => e.isFile())
       .map(e => e.name)
       .filter(f => taskIdFromTaskFileName(f, suffix) !== null)
-      .sort();
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Find all task JSON files matching a pattern in a tasks directory.
- * Returns sorted file names matching T##-SUFFIX.json
- */
-export function resolveTaskJsonFiles(tasksDir: string, suffix: string): string[] {
-  if (!existsSync(tasksDir)) return [];
-  try {
-    const currentPattern = new RegExp(`^T\\d+-${suffix}\\.json$`, "i");
-    return cachedReaddir(tasksDir)
-      .filter(f => currentPattern.test(f))
       .sort();
   } catch {
     return [];

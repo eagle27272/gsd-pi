@@ -275,20 +275,6 @@ export function branchExistsIncludingUnborn(
 }
 
 /**
- * Check if the index has unmerged entries (merge conflicts).
- * Native: reads index conflict state via libgit2.
- * Fallback: `git diff --name-only --diff-filter=U`.
- */
-export function nativeHasMergeConflicts(basePath: string): boolean {
-  const native = loadNative();
-  if (native) {
-    return native.gitHasMergeConflicts(basePath);
-  }
-  const result = gitExec(basePath, ["diff", "--name-only", "--diff-filter=U"], true);
-  return result !== "";
-}
-
-/**
  * Get working tree status (porcelain format).
  * Native: reads status via libgit2.
  * Fallback: `git status --porcelain`.
@@ -690,44 +676,6 @@ export function nativeConflictFiles(basePath: string): string[] {
   return result.split("\n").filter(Boolean);
 }
 
-/**
- * Get batch info: branch + status + change counts in ONE call.
- * Native: single libgit2 call replaces 3-4 sequential execSync calls.
- * Fallback: multiple git commands.
- */
-export function nativeBatchInfo(basePath: string): GitBatchInfo {
-  const native = loadNative();
-  if (native) {
-    return native.gitBatchInfo(basePath);
-  }
-
-  const branch = gitExec(basePath, ["branch", "--show-current"], true);
-  const status = gitExec(basePath, ["status", "--porcelain"], true);
-  const hasChanges = status !== "";
-
-  // Parse porcelain status to count staged vs unstaged changes
-  let stagedCount = 0;
-  let unstagedCount = 0;
-  if (status) {
-    for (const line of status.split("\n")) {
-      if (!line || line.length < 2) continue;
-      const x = line[0]; // index (staged) status
-      const y = line[1]; // worktree (unstaged) status
-      if (x !== " " && x !== "?") stagedCount++;
-      if (y !== " " && y !== "?") unstagedCount++;
-      if (x === "?" && y === "?") unstagedCount++; // untracked files
-    }
-  }
-
-  return {
-    branch,
-    hasChanges,
-    status,
-    stagedCount,
-    unstagedCount,
-  };
-}
-
 // ─── Write Functions ──────────────────────────────────────────────────────
 
 /**
@@ -957,22 +905,6 @@ export function nativeAddPaths(basePath: string, paths: string[]): void {
     return;
   }
   gitExec(basePath, ["add", "--", ...paths]);
-}
-
-/**
- * Unstage files (reset index entries to HEAD).
- * Native: libgit2 reset_default.
- * Fallback: `git reset HEAD -- <paths>`.
- */
-export function nativeResetPaths(basePath: string, paths: string[]): void {
-  const native = loadNative();
-  if (native) {
-    native.gitResetPaths(basePath, paths);
-    return;
-  }
-  for (const p of paths) {
-    gitExec(basePath, ["reset", "HEAD", "--", p], true);
-  }
 }
 
 /**
@@ -1402,13 +1334,6 @@ export function nativeUpdateRef(basePath: string, refname: string, target?: stri
   } else {
     gitExec(basePath, ["update-ref", "-d", refname], true);
   }
-}
-
-/**
- * Check if the native git module is available.
- */
-export function isNativeGitAvailable(): boolean {
-  return loadNative() !== null;
 }
 
 /**
