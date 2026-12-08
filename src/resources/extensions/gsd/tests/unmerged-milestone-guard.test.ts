@@ -148,6 +148,26 @@ test("formatUnmergedMilestoneBlockMessage includes files, branch, and dirty over
   }
 });
 
+test("formatUnmergedMilestoneBlockMessage points to the pull request when merge_via is pr", async () => {
+  const base = makeTempRepo("gsd-unmerged-guard-");
+  try {
+    seedMilestone(base, "M011");
+    commitBranchFile(base, "milestone/M011", "index.html", "<h1>M011</h1>\n");
+
+    const [blocker] = await findUnmergedCompletedMilestones(base);
+    assert.ok(blocker);
+
+    const message = formatUnmergedMilestoneBlockMessage(blocker, "next", "pr");
+
+    assert.match(message, /Merge the pull request for milestone\/M011/);
+    assert.match(message, /\/gsd dispatch complete-milestone M011/);
+    assert.doesNotMatch(message, /preserved milestone merge/);
+  } finally {
+    closeDatabase();
+    cleanup(base);
+  }
+});
+
 test("findUnmergedCompletedMilestones reports dirty overlap without content fingerprints", async () => {
   const base = makeTempRepo("gsd-unmerged-guard-");
   try {

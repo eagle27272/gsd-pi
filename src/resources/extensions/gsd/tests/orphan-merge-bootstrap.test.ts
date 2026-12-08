@@ -142,3 +142,25 @@ test("the exitMilestone call receives a notify-bound NotifyCtx the lifecycle can
     level: "success",
   });
 });
+
+test("an orphan milestone waiting on its pull request is not an error and does not merge", () => {
+  const uiState: FakeUiState = { notifications: [] };
+  const lifecycle = {
+    exitMilestone: () => ({
+      ok: false,
+      reason: "awaiting-pr-merge",
+      prUrl: "https://example.test/o/r/pull/5",
+    }),
+  } as unknown as WorktreeLifecycle;
+
+  const result = _mergeOrphanCompletedMilestone(lifecycle, "M002", fakeUi(uiState));
+
+  assert.deepEqual(result, { merged: false });
+  const last = uiState.notifications[uiState.notifications.length - 1];
+  assert.equal(last.level, "info");
+  assert.match(last.message, /pull\/5/);
+  assert.ok(
+    !uiState.notifications.some((n) => n.level === "warning" || n.level === "error"),
+    "waiting on a PR is not a warning",
+  );
+});

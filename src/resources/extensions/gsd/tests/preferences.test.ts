@@ -80,6 +80,38 @@ test("git.milestone_branch_format accepts a non-empty string and rejects other v
   }
 });
 
+test("git.merge_via accepts local and pr and rejects other values", () => {
+  for (const value of ["local", "pr"] as const) {
+    const ok = validatePreferences({ git: { merge_via: value } });
+    assert.equal(ok.errors.length, 0, `accepts ${value}`);
+    assert.equal(ok.preferences.git?.merge_via, value);
+  }
+  for (const bad of ["squash", "", 1, true]) {
+    const { errors } = validatePreferences({ git: { merge_via: bad as any } });
+    assert.ok(errors.includes("git.merge_via must be one of: local, pr"), `rejects ${JSON.stringify(bad)}`);
+  }
+});
+
+test('git.merge_via "pr" rejects explicit conflicts and allows worktree isolation', () => {
+  const ok = validatePreferences({ git: { merge_via: "pr", isolation: "worktree" } });
+  assert.equal(ok.errors.length, 0);
+
+  const none = validatePreferences({ git: { merge_via: "pr", isolation: "none" } });
+  assert.ok(none.errors.includes('git.merge_via "pr" needs git.isolation "worktree" or "branch"'));
+
+  const slice = validatePreferences({ git: { merge_via: "pr", collapse_cadence: "slice" } });
+  assert.ok(slice.errors.includes('git.merge_via "pr" cannot be combined with git.collapse_cadence "slice"'));
+
+  const parallel = validatePreferences({
+    git: { merge_via: "pr" },
+    parallel: { enabled: true },
+  } as any);
+  assert.ok(parallel.errors.includes('git.merge_via "pr" cannot be combined with parallel.enabled'));
+
+  const local = validatePreferences({ git: { merge_via: "local", isolation: "none" } });
+  assert.equal(local.errors.length, 0, "local mode has no conflicts");
+});
+
 // ── Mode defaults ────────────────────────────────────────────────────────────
 
 test("solo mode applies correct defaults", () => {

@@ -130,6 +130,20 @@ export async function _runMilestoneMergeWithStashRestore(
     await markMilestoneMergedAndRebuild(s, milestoneId, projectRoot, ignoredProjectionSnapshot);
   }
 
+  if (mergeResult.reason === "awaiting-pr-merge") {
+    // milestoneMergedInPhasesFor stays unset on purpose: an in-process resume
+    // must re-run the merge path to confirm the PR merged before the loop moves
+    // on, and the repeat check is idempotent.
+    const awaitingReason =
+      `Milestone ${milestoneId} is complete and waiting on pull request ${mergeResult.prUrl ?? "(no URL)"}. ` +
+      `Merge it, then run /gsd auto to continue.`;
+    await deps.pauseAuto(ctx, pi, {
+      message: awaitingReason,
+      category: "unknown",
+    });
+    return { action: "break", reason: "awaiting-pr-merge" };
+  }
+
   if (mergeResult.reason === "preflight-dirty-overlap" || mergeResult.reason === "preflight-unmerged-conflicts") {
     const reason = mergeResult.reason === "preflight-unmerged-conflicts"
       ? `Pre-merge unresolved Git conflicts block milestone ${milestoneId}`

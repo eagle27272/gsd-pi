@@ -103,6 +103,20 @@ network/credential stubs; publication tests stop needing merge fixtures.
   into `exitMilestone`, then relocate the merge core. Each step is
   independently shippable and behaviour-neutral.
 
+## Amendment: `git.merge_via: "pr"` makes publication a gate
+
+With `git.merge_via: "pr"` the pull request is the merge, so publication is no
+longer non-authoritative or non-fatal. `milestone-pull-request.ts` pushes the
+milestone branch and opens a ready PR; a push, `gh` or PR failure stops the
+milestone through the existing merge-failed pause instead of being logged and
+ignored. Local main is not merged into. The lifecycle returns an
+`awaiting-pr-merge` result, closeout pauses auto-mode, and the next
+`/gsd auto` reconciles: a merged PR fast-forwards the integration branch and
+removes the milestone branch and worktree; an open PR pauses again; a closed
+PR is an error. "Merged" comes from `gh pr list`, because a GitHub squash merge
+is never a git ancestor of the milestone branch. In `local` mode this ADR is
+unchanged.
+
 ## Implementation status (2026-06-10)
 
 **Shipped 2026-06-10:** step 1 of the migration — `publication.ts`
