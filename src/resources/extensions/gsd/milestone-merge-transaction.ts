@@ -1,13 +1,21 @@
 // Project/App: gsd-pi
 // File Purpose: Process-level transaction wrapper for milestone merge closeout.
 
-import { mergeMilestoneToMain } from "./auto-worktree-merge.js";
+import { mergeMilestoneToMain, mergeMilestoneViaPullRequest } from "./auto-worktree-merge.js";
+import { getMergeVia } from "./milestone-pull-request.js";
+import { loadEffectiveGSDPreferences } from "./preferences.js";
 
 export interface MilestoneMergeTransactionResult {
   pushed: boolean;
   codeFilesChanged: boolean;
   commitMessage?: string;
   prCreated?: boolean;
+  /**
+   * Set when the milestone was published as a pull request that has not
+   * merged yet. The milestone is complete but not merged, and its local
+   * branch is preserved.
+   */
+  awaitingPullRequestUrl?: string;
 }
 
 export interface MilestoneMergeTransactionInput {
@@ -48,15 +56,39 @@ export function createMilestoneMergeTransaction(
   };
 }
 
+type PreferenceLoader = (basePath: string) => { preferences?: Parameters<typeof getMergeVia>[0] } | null | undefined;
+
+/**
+ * Pick the merge primitive for the project: the pull-request gate when
+ * `git.merge_via` is "pr", otherwise the local squash merge.
+ */
+export function createPreferenceMergeRunner(
+  mergeLocally: MilestoneMergeTransactionRunner,
+  mergeViaPullRequest: MilestoneMergeTransactionRunner,
+  loadPreferences: PreferenceLoader = loadEffectiveGSDPreferences,
+): MilestoneMergeTransactionRunner {
+  return (basePath, milestoneId, roadmapContent) => {
+    const prefs = loadPreferences(basePath)?.preferences;
+    return getMergeVia(prefs) === "pr"
+      ? mergeViaPullRequest(basePath, milestoneId, roadmapContent)
+      : mergeLocally(basePath, milestoneId, roadmapContent);
+  };
+}
+
+const mergeMilestoneByPreference = createPreferenceMergeRunner(
+  mergeMilestoneToMain,
+  mergeMilestoneViaPullRequest,
+);
+
 /**
  * Production merge transaction adapter.
  *
  * This is the only production construction point that knows the legacy
- * `auto-worktree.ts` merge primitive. Lifecycle callers depend on the
+ * `auto-worktree.ts` merge primitives. Lifecycle callers depend on the
  * transaction runner interface, not the legacy implementation module.
  */
 export function createDefaultMilestoneMergeTransaction(
-  mergeMilestone: MilestoneMergeTransactionRunner = mergeMilestoneToMain,
+  mergeMilestone: MilestoneMergeTransactionRunner = mergeMilestoneByPreference,
 ): MilestoneMergeTransactionRunner {
   return createMilestoneMergeTransaction(mergeMilestone);
 }

@@ -87,6 +87,23 @@ Each worktree operates on its own branch with its own commit history. Merges hap
 - **Sequential commits on one branch** — no per-slice branches, no merge conflicts within a milestone
 - **Squash merge to main** — in worktree and branch modes, all commits are squashed into one clean commit on main (configurable via `merge_strategy`)
 
+### Merging through a pull request
+
+Set `git.merge_via: pr` to keep local main untouched until a PR merges. When a milestone completes, gsd:
+
+1. Commits any remaining worktree changes, pushes the milestone branch to `git.remote`, and opens a ready (non-draft) PR against `git.pr_target_branch` (default: the main branch).
+2. Removes the worktree, keeps the local milestone branch, and pauses auto-mode with the PR URL.
+
+After the PR is merged, run `/gsd auto` (or `/gsd dispatch complete-milestone <id>`). gsd looks up the PR with `gh`. If it merged, gsd fast-forwards local main from the remote, deletes the milestone branch and continues to the next milestone. If the PR is still open, gsd pauses again. If it was closed without merging, or `gh` fails, gsd pauses with the error and keeps the branch.
+
+Requirements and behavior:
+
+- `isolation` must be `worktree` or `branch`.
+- The `gh` CLI must be installed and authenticated. gsd uses it to decide whether the PR merged, because GitHub squash merges are not git ancestors of the milestone branch.
+- `auto_push`, `auto_pr` and `merge_strategy` are ignored. The PR is the merge.
+- Not supported with `collapse_cadence: slice` or with parallel mode.
+- If local main has diverged from the remote, gsd refuses to fast-forward and tells you to reconcile it.
+
 ### Commit Format
 
 Commits use conventional commit format with GSD metadata in trailers:

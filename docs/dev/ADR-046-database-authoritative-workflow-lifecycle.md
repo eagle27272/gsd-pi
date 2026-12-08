@@ -330,7 +330,7 @@ migration and cutover gates complete.
 | ADR-030 Two-Altitude State Machine | Single Writer chokepoint retained; in-memory phase authority, skipped status, and filesystem replay superseded. |
 | ADR-032 Unit Closeout Module | Superseded by `prepareCloseout` plus `settleCloseout`. |
 | ADR-033 Unit Registry | Retained as adapter/tool/prompt metadata only. |
-| ADR-034 Merge and Publication Split | Retained; required source effects precede completion and publication remains non-authoritative. |
+| ADR-034 Merge and Publication Split | Retained; required source effects precede completion and publication remains non-authoritative, except under `git.merge_via: "pr"`, where the PR gates the merge (see the ADR-034 amendment). |
 | ADR-035 Dirty Projection Scope | Superseded before adoption by durable Projection Work. |
 | ADR-038 Dispatch History Module | Superseded by persisted Attempts, Failure Observations, fingerprints, and recovery budgets. |
 | ADR-039 Consent Question Module | Superseded by explicit interaction kinds and the narrow consent boundary. |

@@ -115,6 +115,15 @@ export interface GitPreferences {
    *  Default: true when collapse_cadence is "slice", ignored otherwise.
    */
   milestone_resquash?: boolean;
+  /** How a completed milestone reaches the integration branch.
+   *  - "local" (default): gsd merges the milestone branch locally.
+   *  - "pr": gsd pushes the milestone branch, opens a pull request against
+   *    `pr_target_branch` (default: the main branch) and pauses until the
+   *    PR is merged. Needs `isolation` of "worktree" or "branch" and an
+   *    authenticated `gh` CLI. Ignores `auto_push`, `auto_pr` and
+   *    `merge_strategy`.
+   */
+  merge_via?: "local" | "pr";
 }
 
 export const VALID_BRANCH_NAME = /^[a-zA-Z0-9_\-\/.]+$/;
