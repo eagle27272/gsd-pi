@@ -12,6 +12,7 @@ import { ensureDbOpen } from "./bootstrap/dynamic-tools.js";
 import { getAllMilestones } from "./gsd-db.js";
 import { resolveMilestoneIntegrationBranch, VALID_BRANCH_NAME } from "./git-service.js";
 import { loadEffectiveGSDPreferences } from "./preferences.js";
+import { getMergeVia } from "./milestone-pull-request.js";
 import { isClosedStatus } from "./status-guards.js";
 import { gitCapture } from "./git-exec.js";
 
@@ -209,6 +210,7 @@ export async function findUnmergedCompletedMilestones(base: string): Promise<Unm
 export function formatUnmergedMilestoneBlockMessage(
   blocker: UnmergedMilestoneBlocker,
   attemptedCommand = "",
+  mergeVia: "local" | "pr" = "local",
 ): string {
   const commandLabel = formatCommandLabel(attemptedCommand);
   const fileList = blocker.files.map((path) => `  - ${path}`).join("\n");
@@ -233,7 +235,9 @@ export function formatUnmergedMilestoneBlockMessage(
     blocker.dirtyOverlap.length > 0
       ? "  1. Commit, stash, or discard the overlapping project-root files."
       : "  1. Review the unmerged milestone branch.",
-    `  2. Run /gsd dispatch complete-milestone ${blocker.milestoneId} to complete the preserved milestone merge.`,
+    mergeVia === "pr"
+      ? `  2. Merge the pull request for ${blocker.branch}, then run /gsd dispatch complete-milestone ${blocker.milestoneId} to fast-forward ${blocker.integrationBranch} and clean up.`
+      : `  2. Run /gsd dispatch complete-milestone ${blocker.milestoneId} to complete the preserved milestone merge.`,
     `  3. After ${blocker.milestoneId} is merged, run /gsd again.`,
   ].join("\n");
 }
@@ -244,5 +248,6 @@ export async function getUnmergedMilestoneBlockMessageForBase(
 ): Promise<string | null> {
   const blockers = await findUnmergedCompletedMilestones(base);
   if (blockers.length === 0) return null;
-  return formatUnmergedMilestoneBlockMessage(blockers[0], attemptedCommand);
+  const mergeVia = getMergeVia(loadEffectiveGSDPreferences(base)?.preferences);
+  return formatUnmergedMilestoneBlockMessage(blockers[0], attemptedCommand, mergeVia);
 }

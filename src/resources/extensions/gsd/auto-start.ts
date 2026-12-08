@@ -1003,6 +1003,13 @@ export function _finalizeSurvivorBranch(
     { notify: ui.notify.bind(ui) },
   );
   if (result.ok) return { merged: true };
+  if (result.reason === "awaiting-pr-merge") {
+    ui.notify(
+      `Milestone ${milestoneId} is waiting on pull request ${result.prUrl ?? "(no URL)"}. Merge it, then run /gsd auto again.`,
+      "info",
+    );
+    return { merged: false };
+  }
   const err = result.cause instanceof Error ? result.cause : new Error(String(result.cause));
   const msg = err.message;
   ui.notify(
@@ -1037,6 +1044,13 @@ export function _mergeOrphanCompletedMilestone(
     { notify: ui.notify.bind(ui) },
   );
   if (result.ok) return { merged: true };
+  if (result.reason === "awaiting-pr-merge") {
+    ui.notify(
+      `Milestone ${orphanId} is waiting on pull request ${result.prUrl ?? "(no URL)"}. Merge it, then run /gsd auto again.`,
+      "info",
+    );
+    return { merged: false };
+  }
   const err = result.cause instanceof Error ? result.cause : new Error(String(result.cause));
   const msg = err.message;
   ui.notify(

@@ -256,9 +256,12 @@ export type ExitResult =
         | "preflight-dirty-overlap"
         | "preflight-unmerged-conflicts"
         | "merge-failed"
-        | "postflight-stash-restore-failed";
+        | "postflight-stash-restore-failed"
+        | "awaiting-pr-merge";
       cause?: unknown;
       postflight?: PostflightResult;
+      /** Set with "awaiting-pr-merge": the open pull request gating the milestone. */
+      prUrl?: string;
     };
 
 export interface GuardedMilestoneMergeDeps {
@@ -323,7 +326,7 @@ function runGuardedMilestoneMerge(request: {
 
   let mergeError: unknown = null;
   const exitResult = merge();
-  if (!exitResult.ok) {
+  if (!exitResult.ok && exitResult.reason !== "awaiting-pr-merge") {
     mergeError = exitResult.cause ?? new Error(`exit ${exitResult.reason}`);
   }
 
@@ -398,6 +401,11 @@ export interface MergeStandaloneResult {
    * path, #2153). Absent when no push ran or the push succeeded.
    */
   pushError?: string;
+  /**
+   * Set when `git.merge_via` is "pr" and the milestone's pull request is open
+   * and unmerged. `merged` is false and the local milestone branch is kept.
+   */
+  awaitingPullRequestUrl?: string;
 }
 
 // ─── Validation ──────────────────────────────────────────────────────────
@@ -1169,6 +1177,30 @@ function _mergeWorktreeModeImpl(
       roadmapResolution.content,
     );
 
+    if (mergeResult.awaitingPullRequestUrl) {
+      try {
+        lifecycleTeardownAutoWorktree(deps, originalBasePath, milestoneId, {
+          preserveBranch: true,
+        });
+      } catch (teardownErr) {
+        notify(
+          `Pull request opened for ${milestoneId}, but the worktree could not be removed: ${teardownErr instanceof Error ? teardownErr.message : String(teardownErr)}. It will be cleaned up when the pull request merges.`,
+          "warning",
+        );
+      }
+      notify(
+        `Milestone ${milestoneId} is complete. Pull request ${mergeResult.awaitingPullRequestUrl} is open — merge it, then run /gsd auto to continue.`,
+        "info",
+      );
+      return {
+        merged: false,
+        mode: "worktree",
+        codeFilesChanged: false,
+        pushed: false,
+        awaitingPullRequestUrl: mergeResult.awaitingPullRequestUrl,
+      };
+    }
+
     // #2945 Bug 3: mergeMilestoneToMain performs best-effort worktree
     // cleanup internally (step 12), but it can silently fail on Windows
     // or when the worktree directory is locked. Perform a secondary
@@ -1335,6 +1367,20 @@ function _mergeBranchModeImpl(
       milestoneId,
       roadmapResolution.content,
     );
+
+    if (mergeResult.awaitingPullRequestUrl) {
+      notify(
+        `Milestone ${milestoneId} is complete. Pull request ${mergeResult.awaitingPullRequestUrl} is open — merge it, then run /gsd auto to continue.`,
+        "info",
+      );
+      return {
+        merged: false,
+        mode: "branch",
+        codeFilesChanged: false,
+        pushed: false,
+        awaitingPullRequestUrl: mergeResult.awaitingPullRequestUrl,
+      };
+    }
 
     if (mergeResult.codeFilesChanged) {
       notify(
@@ -1631,6 +1677,13 @@ export class WorktreeLifecycle {
     if (opts.merge) {
       try {
         const merged = this._mergeAndExit(milestoneId, ctx);
+        if (merged.awaitingPullRequestUrl) {
+          return {
+            ok: false,
+            reason: "awaiting-pr-merge",
+            prUrl: merged.awaitingPullRequestUrl,
+          };
+        }
         return {
           ok: true,
           merged: merged.merged,
@@ -1882,6 +1935,8 @@ export class WorktreeLifecycle {
           result: "done",
           basePath: this.s.basePath,
         });
+      } else if (result.mode === "branch" && result.awaitingPullRequestUrl) {
+        rebuildGitService(this.s, this.deps);
       }
       return result;
     }

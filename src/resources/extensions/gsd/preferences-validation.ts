@@ -1511,6 +1511,25 @@ export function validatePreferences(preferences: GSDPreferences): {
         errors.push("git.milestone_resquash must be a boolean");
       }
     }
+    if (g.merge_via !== undefined) {
+      if (g.merge_via === "local" || g.merge_via === "pr") {
+        git.merge_via = g.merge_via;
+        if (g.merge_via === "pr") {
+          if (g.isolation === "none") {
+            errors.push('git.merge_via "pr" needs git.isolation "worktree" or "branch"');
+          }
+          if (g.collapse_cadence === "slice") {
+            errors.push('git.merge_via "pr" cannot be combined with git.collapse_cadence "slice"');
+          }
+          const parallel = preferences.parallel as { enabled?: unknown } | undefined;
+          if (parallel?.enabled === true) {
+            errors.push('git.merge_via "pr" cannot be combined with parallel.enabled');
+          }
+        }
+      } else {
+        errors.push("git.merge_via must be one of: local, pr");
+      }
+    }
 
     if (Object.keys(git).length > 0) {
       validated.git = git as GitPreferences;

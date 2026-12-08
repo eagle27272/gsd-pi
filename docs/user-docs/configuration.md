@@ -839,6 +839,7 @@ git:
   commit_type: feat           # override conventional commit prefix
   main_branch: main           # primary branch name
   merge_strategy: squash      # how worktree branches merge: "squash" or "merge"
+  merge_via: local            # "local" (squash into local main) or "pr" (merge only through a pull request)
   isolation: none             # git isolation: "none" (default), "worktree", or "branch"
   commit_docs: true           # commit .gsd/ artifacts to git (set false to keep local)
   manage_gitignore: true      # set false to stop GSD writing any ignore rules
@@ -858,6 +859,7 @@ git:
 | `commit_type` | string | (inferred) | Override conventional commit prefix (`feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`, `build`, `style`) |
 | `main_branch` | string | `"main"` | Primary branch name |
 | `merge_strategy` | string | `"squash"` | How worktree branches merge: `"squash"` (combine all commits) or `"merge"` (preserve individual commits) |
+| `merge_via` | string | `"local"` | How a completed milestone reaches the main branch: `"local"` (squash or merge into local main) or `"pr"` (never merge locally; push the branch, open a ready PR, pause until it merges). See [Merging through a pull request](./git-strategy.md#merging-through-a-pull-request) |
 | `isolation` | string | `"none"` | Auto-mode isolation: `"none"` (no isolation — commits on current branch, no worktree or milestone branch), `"worktree"` (separate directory), or `"branch"` (work in project root — useful for submodule-heavy repos). `worktree` requires a committed `HEAD`; zero-commit repos temporarily run as `none` until the first commit exists |
 | `commit_docs` | boolean | `true` | Commit `.gsd/` planning artifacts to git. Set `false` to keep local-only |
 | `manage_gitignore` | boolean | `true` | When `false`, GSD writes no ignore rules at all — no baseline patterns, no self-healing. GSD never modifies the tracked `.gitignore`; it writes to `.git/info/exclude`, which is local to your clone and is not committed or shared with collaborators |
