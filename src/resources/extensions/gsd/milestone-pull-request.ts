@@ -10,9 +10,9 @@ import { gitNoPromptEnv } from "./git-constants.js";
 import { gitSpawn } from "./git-exec.js";
 import { gitRemoteExists } from "./publication.js";
 
-export type PullRequestState = "OPEN" | "MERGED" | "CLOSED";
+type PullRequestState = "OPEN" | "MERGED" | "CLOSED";
 
-export interface MilestonePullRequest {
+interface MilestonePullRequest {
   url: string;
   state: PullRequestState;
 }
@@ -25,13 +25,13 @@ export interface GhRunResult {
 
 export type GhRunner = (cwd: string, args: readonly string[]) => GhRunResult;
 
-export type MilestonePullRequestOutcome =
+type MilestonePullRequestOutcome =
   | { kind: "open"; pr: MilestonePullRequest; created: boolean }
   | { kind: "merged"; pr: MilestonePullRequest }
   | { kind: "closed"; pr: MilestonePullRequest }
   | { kind: "error"; error: string };
 
-export interface PublishMilestonePullRequestRequest {
+interface PublishMilestonePullRequestRequest {
   basePath: string;
   milestoneBranch: string;
   /** Branch the PR targets. */
@@ -41,7 +41,7 @@ export interface PublishMilestonePullRequestRequest {
   body: string;
 }
 
-export type FastForwardResult =
+type FastForwardResult =
   | { ok: true; updated: boolean }
   | { ok: false; error: string };
 
@@ -54,7 +54,7 @@ export function getMergeVia(
   return prefs?.git?.merge_via === "pr" ? "pr" : "local";
 }
 
-export const runGh: GhRunner = (cwd, args) => {
+const runGh: GhRunner = (cwd, args) => {
   const result = spawnSync("gh", args as string[], {
     cwd,
     encoding: "utf-8",

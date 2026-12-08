@@ -75,7 +75,7 @@ export function createPreferenceMergeRunner(
   };
 }
 
-export const mergeMilestoneByPreference = createPreferenceMergeRunner(
+const mergeMilestoneByPreference = createPreferenceMergeRunner(
   mergeMilestoneToMain,
   mergeMilestoneViaPullRequest,
 );
