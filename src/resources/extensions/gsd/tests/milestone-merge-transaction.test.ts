@@ -68,3 +68,24 @@ test("createDefaultMilestoneMergeTransaction hides the legacy merge adapter behi
   });
   assert.deepEqual(calls, [["/repo", "M003", "# M003"]]);
 });
+
+test("createPreferenceMergeRunner routes on git.merge_via", async () => {
+  const { createPreferenceMergeRunner } = await import("../milestone-merge-transaction.js");
+  const calls: string[] = [];
+  const local = () => {
+    calls.push("local");
+    return { pushed: false, codeFilesChanged: true };
+  };
+  const viaPr = () => {
+    calls.push("pr");
+    return { pushed: true, codeFilesChanged: true, awaitingPullRequestUrl: "https://example.test/pull/1" };
+  };
+  const withPrefs = (git: { merge_via?: "local" | "pr" } | undefined) =>
+    createPreferenceMergeRunner(local, viaPr, () => ({ preferences: { git } }));
+
+  assert.equal(withPrefs({ merge_via: "pr" })("/repo", "M001", "# M001").awaitingPullRequestUrl, "https://example.test/pull/1");
+  withPrefs({ merge_via: "local" })("/repo", "M001", "# M001");
+  withPrefs(undefined)("/repo", "M001", "# M001");
+
+  assert.deepEqual(calls, ["pr", "local", "local"]);
+});

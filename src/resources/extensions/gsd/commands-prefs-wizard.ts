@@ -904,6 +904,16 @@ async function configureGit(ctx: ExtensionCommandContext, prefs: Record<string, 
     git.merge_strategy = mergeChoice;
   }
 
+  // merge_via
+  const currentMergeVia = git.merge_via ? String(git.merge_via) : "";
+  const mergeViaChoice = await ctx.ui.select(
+    `Merge milestones via${currentMergeVia ? ` (current: ${currentMergeVia})` : " (default: local)"}:`,
+    ["local", "pr", "(keep current)"],
+  );
+  if (mergeViaChoice && mergeViaChoice !== "(keep current)") {
+    git.merge_via = mergeViaChoice;
+  }
+
   // isolation
   const currentIsolation = git.isolation ? String(git.isolation) : "";
   const isolationChoice = await ctx.ui.select(
