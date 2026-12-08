@@ -42,7 +42,7 @@ interface PublishMilestonePullRequestRequest {
 }
 
 type FastForwardResult =
-  | { ok: true; updated: boolean }
+  | { ok: true }
   | { ok: false; error: string };
 
 const GH_TIMEOUT_MS = 30_000;
@@ -202,7 +202,7 @@ export function fastForwardIntegrationBranch(
   }
 
   const localContainsRemote = gitSpawn(basePath, ["merge-base", "--is-ancestor", remoteRef, `refs/heads/${base}`]);
-  if (localContainsRemote.status === 0) return { ok: true, updated: false };
+  if (localContainsRemote.status === 0) return { ok: true };
 
   const remoteContainsLocal = gitSpawn(basePath, ["merge-base", "--is-ancestor", `refs/heads/${base}`, remoteRef]);
   if (remoteContainsLocal.status !== 0) {
@@ -222,5 +222,5 @@ export function fastForwardIntegrationBranch(
       error: `could not fast-forward ${base} to ${remote}/${base}: ${gitFailure(advance)}. Run \`git pull --ff-only ${remote} ${base}\` in the project root, then run /gsd auto again`,
     };
   }
-  return { ok: true, updated: true };
+  return { ok: true };
 }

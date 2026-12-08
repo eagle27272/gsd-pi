@@ -187,7 +187,7 @@ test("fastForwardIntegrationBranch fast-forwards a checked-out base", () => {
   try {
     advanceRemoteMain(bare);
     const result = fastForwardIntegrationBranch(repo, "origin", "main");
-    assert.deepEqual(result, { ok: true, updated: true });
+    assert.deepEqual(result, { ok: true });
     assert.equal(git(repo, "show", "main:merged.txt"), "from the merged PR");
   } finally {
     cleanup();
@@ -200,7 +200,7 @@ test("fastForwardIntegrationBranch updates a base that is not checked out", () =
     advanceRemoteMain(bare);
     git(repo, "checkout", BRANCH);
     const result = fastForwardIntegrationBranch(repo, "origin", "main");
-    assert.deepEqual(result, { ok: true, updated: true });
+    assert.deepEqual(result, { ok: true });
     assert.equal(git(repo, "show", "main:merged.txt"), "from the merged PR");
     assert.equal(git(repo, "branch", "--show-current"), BRANCH);
   } finally {
@@ -211,7 +211,9 @@ test("fastForwardIntegrationBranch updates a base that is not checked out", () =
 test("fastForwardIntegrationBranch is a no-op when local is already current", () => {
   const { repo, cleanup } = makeRepoWithBareRemote();
   try {
-    assert.deepEqual(fastForwardIntegrationBranch(repo, "origin", "main"), { ok: true, updated: false });
+    const before = git(repo, "rev-parse", "main");
+    assert.deepEqual(fastForwardIntegrationBranch(repo, "origin", "main"), { ok: true });
+    assert.equal(git(repo, "rev-parse", "main"), before);
   } finally {
     cleanup();
   }
