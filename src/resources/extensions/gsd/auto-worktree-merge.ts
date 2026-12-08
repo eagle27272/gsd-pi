@@ -4,12 +4,15 @@
 // reconciliation, integration-branch merge, stash/shelter recovery, publication,
 // and safe teardown.
 
+import { realpathSync } from "node:fs";
+
 import { debugLog } from "./debug-logger.js";
 import { GSDError, GSD_GIT_ERROR } from "./errors.js";
 import { autoResolveSafeConflictPaths } from "./git-conflict-resolve.js";
 import {
   MergeConflictError,
   RUNTIME_EXCLUSION_PATHS,
+  resolveMilestoneIntegrationBranch,
 } from "./git-service.js";
 import {
   getMilestone,
@@ -17,14 +20,22 @@ import {
 } from "./gsd-db.js";
 import {
   nativeAddAllWithExclusions,
+  nativeCheckoutBranch,
   nativeCommit,
   nativeConflictFiles,
+  nativeDetectMainBranch,
   nativeGetCurrentBranch,
   nativeMergeRegular,
   nativeMergeSquash,
   nativeWorkingTreeStatus,
 } from "./native-git-bridge.js";
 import { loadEffectiveGSDPreferences } from "./preferences.js";
+import {
+  fastForwardIntegrationBranch,
+  findMilestonePullRequest,
+  publishMilestonePullRequest,
+} from "./milestone-pull-request.js";
+import { buildPullRequestEvidence } from "./pull-request-process.js";
 import { publishMilestone } from "./publication.js";
 import {
   autoWorktreeBranch,
@@ -78,6 +89,66 @@ function autoCommitDirtyState(cwd: string): boolean {
 }
 
 /**
+ * Protect dirty state while proving closeout, then auto-commit it before
+ * leaving the worktree. Verification revisions include untracked paths, so
+ * committing before this proof changes the source revision the proof is
+ * checking and permanently wedges retries (#1793).
+ *
+ * Guard: when we entered through an auto-worktree (originalBase is set), only
+ * auto-commit when cwd is on the milestone branch. In parallel mode, cwd may
+ * be on the integration branch after a prior merge's MergeConflictError left
+ * cwd unrestored. Auto-committing on the integration branch captures dirty
+ * files from OTHER milestones under a misleading commit message,
+ * contaminating the main branch (#2929).
+ *
+ * When activeWorkspace is null (branch mode, no worktree), the commit runs
+ * unconditionally — the caller is responsible for cwd placement.
+ */
+function commitWorktreeStateForMerge(
+  projectRoot: string,
+  milestoneId: string,
+  milestoneBranch: string,
+  worktreeCwd: string,
+): void {
+  let shouldAutoCommit = true;
+  if (getActiveWorkspace() !== null) {
+    try {
+      const currentBranch = nativeGetCurrentBranch(worktreeCwd);
+      shouldAutoCommit = currentBranch === milestoneBranch;
+    } catch {
+      // If we can't determine the branch, skip the auto-commit to be safe
+      shouldAutoCommit = false;
+    }
+  }
+
+  const authorizationStash = shouldAutoCommit
+    ? createPreMergeStash(
+        worktreeCwd,
+        milestoneId,
+        process.platform === "win32" && isDbAvailable(),
+        { excludeGsdState: true },
+      )
+    : null;
+  authorizationStash?.stash();
+  try {
+    // Reconcile DB state and prove closeout against the validated tree before
+    // GSD mutates it with its own pre-merge commit.
+    assertMilestoneDbReadyForMerge({
+      milestoneId,
+      projectRoot,
+      worktreeCwd,
+    });
+    // This is a success-path invariant: if protected files cannot be restored,
+    // abort before committing or tearing down the milestone branch.
+    authorizationStash?.restoreBeforeAutoCommit();
+  } catch (error) {
+    authorizationStash?.restoreForMergeFailure();
+    throw error;
+  }
+  if (shouldAutoCommit) autoCommitDirtyState(worktreeCwd);
+}
+
+/**
  * Squash-merge the milestone branch into main with a rich commit message
  * listing all completed slices, then tear down the worktree.
  *
@@ -111,55 +182,8 @@ export function mergeMilestoneToMain(
   const worktreeCwd = process.cwd();
   const milestoneBranch = autoWorktreeBranch(originalBasePath_, milestoneId);
 
-  // 1. Protect dirty state while proving closeout, then auto-commit it before
-  //    leaving. Verification revisions include untracked paths, so committing
-  //    before this proof changes the source revision the proof is checking and
-  //    permanently wedges retries (#1793).
-  //    Guard: when we entered through an auto-worktree (originalBase is set),
-  //    only auto-commit when cwd is on the milestone branch. In parallel mode,
-  //    cwd may be on the integration branch after a prior merge's
-  //    MergeConflictError left cwd unrestored. Auto-committing on the
-  //    integration branch captures dirty files from OTHER milestones under a
-  //    misleading commit message, contaminating the main branch (#2929).
-  //
-  //    When activeWorkspace is null (branch mode, no worktree), autoCommitDirtyState
-  //    runs unconditionally — the caller is responsible for cwd placement.
-  let shouldAutoCommit = true;
-  if (getActiveWorkspace() !== null) {
-    try {
-      const currentBranch = nativeGetCurrentBranch(worktreeCwd);
-      shouldAutoCommit = currentBranch === milestoneBranch;
-    } catch {
-      // If we can't determine the branch, skip the auto-commit to be safe
-      shouldAutoCommit = false;
-    }
-  }
-
-  const authorizationStash = shouldAutoCommit
-    ? createPreMergeStash(
-        worktreeCwd,
-        milestoneId,
-        process.platform === "win32" && isDbAvailable(),
-        { excludeGsdState: true },
-      )
-    : null;
-  authorizationStash?.stash();
-  try {
-    // Reconcile DB state and prove closeout against the validated tree before
-    // GSD mutates it with its own pre-merge commit.
-    assertMilestoneDbReadyForMerge({
-      milestoneId,
-      projectRoot: originalBasePath_,
-      worktreeCwd,
-    });
-    // This is a success-path invariant: if protected files cannot be restored,
-    // abort before committing or tearing down the milestone branch.
-    authorizationStash?.restoreBeforeAutoCommit();
-  } catch (error) {
-    authorizationStash?.restoreForMergeFailure();
-    throw error;
-  }
-  if (shouldAutoCommit) autoCommitDirtyState(worktreeCwd);
+  // 1. Prove closeout and commit dirty worktree state before leaving it.
+  commitWorktreeStateForMerge(originalBasePath_, milestoneId, milestoneBranch, worktreeCwd);
 
   // 2. Build completed-slice summaries and rich commit message.
   const { commitMessage, milestoneTitle, sliceSummaries } = buildMilestoneMergeMessage({
@@ -404,4 +428,172 @@ export function mergeMilestoneToMain(
       );
     }
   }
+}
+
+// ─── Merge Milestone -> Pull Request ───────────────────────────────────────
+
+function isMilestoneWorkingTree(
+  projectRoot: string,
+  worktreeCwd: string,
+  milestoneBranch: string,
+): boolean {
+  try {
+    if (nativeGetCurrentBranch(worktreeCwd) === milestoneBranch) return true;
+  } catch (err) {
+    logWarning("worktree", `Could not read the current branch of ${worktreeCwd}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    return realpathSync(worktreeCwd) !== realpathSync(projectRoot);
+  } catch {
+    return worktreeCwd !== projectRoot;
+  }
+}
+
+function pullRequestGateError(message: string): GSDError {
+  return new GSDError(GSD_GIT_ERROR, message);
+}
+
+/**
+ * Gate a completed milestone on a pull request instead of merging it locally.
+ *
+ * First completion: prove closeout, commit dirty worktree state, push the
+ * milestone branch and open the PR, then report it as awaiting merge. The
+ * worktree and local branch are left for the caller to tear down with the
+ * branch preserved.
+ *
+ * Later calls (resume) are idempotent and only need the project root: an open
+ * PR keeps the milestone awaiting, a merged PR fast-forwards the integration
+ * branch and runs the normal cleanup, and a closed PR is an error.
+ *
+ * @internal Same contract as `mergeMilestoneToMain`: reach it through the
+ * default merge transaction, never directly.
+ */
+export function mergeMilestoneViaPullRequest(
+  originalBasePath_: string,
+  milestoneId: string,
+  roadmapContent: string,
+): {
+  commitMessage: string;
+  pushed: boolean;
+  prCreated: boolean;
+  codeFilesChanged: boolean;
+  awaitingPullRequestUrl?: string;
+} {
+  const worktreeCwd = process.cwd();
+  const milestoneBranch = autoWorktreeBranch(originalBasePath_, milestoneId);
+  const prefs = loadEffectiveGSDPreferences(originalBasePath_)?.preferences?.git ?? {};
+  const remote = prefs.remote ?? "origin";
+
+  const resolution = resolveMilestoneIntegrationBranch(originalBasePath_, milestoneId, prefs);
+  const mainBranch = (resolution.effectiveBranch ?? nativeDetectMainBranch(originalBasePath_))
+    .replace(/^refs\/heads\//, "");
+  if (mainBranch === milestoneBranch) {
+    throw pullRequestGateError(
+      `Resolved integration branch "${mainBranch}" is the same ref as milestone branch ` +
+      `"${milestoneBranch}" — refusing to open a pull request against itself. ${resolution.reason}. ` +
+      `Repair milestone integration metadata before retrying milestone completion.`,
+    );
+  }
+  const base = prefs.pr_target_branch ?? mainBranch;
+
+  const { commitMessage, milestoneTitle, sliceSummaries } = buildMilestoneMergeMessage({
+    milestoneId,
+    milestoneBranch,
+    roadmapContent,
+  });
+
+  const existing = findMilestonePullRequest(originalBasePath_, milestoneBranch);
+  if (!existing.ok) {
+    throw pullRequestGateError(
+      `Could not look up the pull request for ${milestoneBranch}: ${existing.error}`,
+    );
+  }
+
+  const preparedWorktree = !existing.pr
+    && isMilestoneWorkingTree(originalBasePath_, worktreeCwd, milestoneBranch);
+  if (preparedWorktree) {
+    commitWorktreeStateForMerge(originalBasePath_, milestoneId, milestoneBranch, worktreeCwd);
+    reconcileMilestoneBranchHead({
+      projectRoot: originalBasePath_,
+      worktreeCwd,
+      milestoneBranch,
+      previousCwd: worktreeCwd,
+    });
+  }
+
+  const previousCwd = process.cwd();
+  process.chdir(originalBasePath_);
+  const failWith = (error: GSDError): never => {
+    process.chdir(previousCwd);
+    throw error;
+  };
+
+  const evidence = buildPullRequestEvidence({
+    milestoneId,
+    milestoneTitle,
+    changeType: "feat",
+    summaries: [...sliceSummaries],
+    testsRun: ["Run `npm run verify:merge` before merging this pull request."],
+    rollbackNotes: ["Revert the merge commit if review finds a behavior regression."],
+    how: "Opened by git.merge_via after the milestone completed. Merging this pull request completes the milestone.",
+  });
+  const outcome = publishMilestonePullRequest({
+    basePath: originalBasePath_,
+    milestoneBranch,
+    base,
+    remote,
+    title: evidence.title,
+    body: evidence.body,
+  });
+
+  if (outcome.kind === "error") {
+    return failWith(pullRequestGateError(
+      `Pull request for ${milestoneBranch} could not be opened: ${outcome.error}. ` +
+      `The milestone worktree and branch are preserved; fix the cause and run /gsd auto to retry.`,
+    ));
+  }
+  if (outcome.kind === "closed") {
+    return failWith(pullRequestGateError(
+      `Pull request ${outcome.pr.url} for ${milestoneBranch} was closed without merging. ` +
+      `Reopen or merge it on GitHub, or set git.merge_via to "local", then run /gsd auto.`,
+    ));
+  }
+
+  if (preparedWorktree) {
+    try {
+      assertMilestoneWorktreeCleanBeforeTeardown({ milestoneBranch, previousCwd, worktreeCwd });
+    } catch (err) {
+      process.chdir(previousCwd);
+      throw err;
+    }
+  }
+
+  const rootBranch = nativeGetCurrentBranch(originalBasePath_);
+  if (rootBranch === milestoneBranch) nativeCheckoutBranch(originalBasePath_, mainBranch);
+
+  if (outcome.kind === "open") {
+    return {
+      commitMessage,
+      pushed: true,
+      prCreated: outcome.created,
+      codeFilesChanged: true,
+      awaitingPullRequestUrl: outcome.pr.url,
+    };
+  }
+
+  const fastForward = fastForwardIntegrationBranch(originalBasePath_, remote, base);
+  if (!fastForward.ok) {
+    return failWith(pullRequestGateError(
+      `Pull request ${outcome.pr.url} merged, but ${fastForward.error}`,
+    ));
+  }
+  cleanupMergedMilestoneWorktree({
+    projectRoot: originalBasePath_,
+    milestoneId,
+    milestoneBranch,
+    previousCwd,
+    clearProjectRootState: true,
+    chdirWarningContext: "after pull request merge",
+  });
+  return { commitMessage, pushed: true, prCreated: false, codeFilesChanged: true };
 }
