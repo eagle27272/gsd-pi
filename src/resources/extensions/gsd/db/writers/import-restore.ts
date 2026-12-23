@@ -250,11 +250,11 @@ export function restoreManifest(manifest: StateManifest): void {
 
     // Restore verification evidence
     const evStmt = db.prepare(
-      `INSERT INTO verification_evidence (task_id, slice_id, milestone_id, command, exit_code, verdict, duration_ms, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO verification_evidence (task_id, slice_id, milestone_id, command, exit_code, expected_exit_code, verdict, duration_ms, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const e of manifest.verification_evidence) {
-      evStmt.run(e.task_id, e.slice_id, e.milestone_id, e.command, e.exit_code, e.verdict, e.duration_ms, e.created_at);
+      evStmt.run(e.task_id, e.slice_id, e.milestone_id, e.command, e.exit_code, e.expected_exit_code ?? 0, e.verdict, e.duration_ms, e.created_at);
     }
   });
 }

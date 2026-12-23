@@ -72,8 +72,28 @@ function readBoundedCommandOutput(path: string): string {
 export interface TaskVerificationEvidence {
   command: string;
   exitCode: number;
+  /** Exit code that counts as a pass for this command; absent means 0. */
+  expectedExitCode?: number;
   verdict: string;
   durationMs?: number;
+}
+
+/** Whether a command's exit code is the one its check declared as passing. */
+export function meetsExpectedExitCode(record: { exitCode: number; expectedExitCode?: number }): boolean {
+  return record.exitCode === (record.expectedExitCode ?? 0);
+}
+
+/** Whether a gate check passed: the declared exit code, and no infrastructure fault. */
+export function isCheckPassing(check: VerificationCheck): boolean {
+  return !check.failureClass && meetsExpectedExitCode(check);
+}
+
+const EXPECT_EXIT_DIRECTIVE_RE = /\s+#\s*expect-exit:\s*(\d{1,3})\s*$/;
+
+function splitExpectExitDirective(candidate: string): { command: string; expectedExitCode: number } {
+  const match = EXPECT_EXIT_DIRECTIVE_RE.exec(candidate);
+  if (!match) return { command: candidate, expectedExitCode: 0 };
+  return { command: candidate.slice(0, match.index).trimEnd(), expectedExitCode: Number(match[1]) };
 }
 
 export interface DiscoverCommandsOptions {
@@ -93,12 +113,14 @@ export function hasQualifyingTaskEvidence(
 ): boolean {
   if (!evidence || evidence.length === 0) return false;
   return evidence.every((record) =>
-    record.exitCode === 0 && /^(pass|passed)$/i.test((record.verdict ?? "").trim())
+    meetsExpectedExitCode(record) && /^(pass|passed)$/i.test((record.verdict ?? "").trim())
   );
 }
 
 export interface DiscoveredCommands {
   commands: string[];
+  /** Parallel to `commands`; present only when a command declares a non-zero expected exit code. */
+  expectedExitCodes?: number[];
   source: VerificationResult["discoverySource"];
 }
 
@@ -126,15 +148,18 @@ export function discoverCommands(options: DiscoverCommandsOptions): DiscoveredCo
   // 1. Task plan verify field (commands are untrusted — sanitize)
   if (taskPlanVerify) {
     const commands: string[] = [];
+    const expectedExitCodes: number[] = [];
     // LLM planners sometimes wrap each command in `<item>…</item>` tags. The
     // tags are separators, not shell syntax — turn them into newlines so each
     // wrapped command is validated on its own (#1922).
     const candidates = splitUnquotedLines(taskPlanVerify.replace(ITEM_WRAPPER_RE, "\n"));
     for (const candidate of candidates) {
-      const normalized = candidate.replace(INTERPRETER_PREFIX_RE, "").trim();
+      const { command: undirected, expectedExitCode } = splitExpectExitDirective(candidate.trim());
+      const normalized = undirected.replace(INTERPRETER_PREFIX_RE, "").trim();
       const validation = validateVerificationCommand(normalized);
       if (validation.ok) {
         commands.push(normalized);
+        expectedExitCodes.push(expectedExitCode);
       } else if (isGsdWorkflowToolInvocation(normalized)) {
         // A GSD tool name describes tool-verified evidence, not a runnable
         // shell command — route to the task-plan-prose fallback instead of
@@ -151,7 +176,11 @@ export function discoverCommands(options: DiscoverCommandsOptions): DiscoveredCo
       }
     }
     if (commands.length > 0) {
-      return { commands, source: "task-plan" };
+      return {
+        commands,
+        ...(expectedExitCodes.some((code) => code !== 0) ? { expectedExitCodes } : {}),
+        source: "task-plan",
+      };
     }
     if (hasUnsafeTaskPlanCommand && !hasTaskPlanProse) {
       // The Task named verify commands but none were shell-safe. Do not
@@ -319,7 +348,7 @@ const MAX_FAILURE_CONTEXT_CHARS = 10_000;
  * Returns an empty string when all checks pass or the checks array is empty.
  */
 export function formatFailureContext(result: VerificationResult): string {
-  const failures = result.checks.filter((c) => c.exitCode !== 0);
+  const failures = result.checks.filter((c) => !isCheckPassing(c));
   if (failures.length === 0) return "";
 
   const blocks: string[] = [];
@@ -332,6 +361,8 @@ export function formatFailureContext(result: VerificationResult): string {
       output = output.slice(0, MAX_FAILURE_OUTPUT_PER_CHECK) + "\n…[truncated]";
     }
 
+    const expectation = check.expectedExitCode ? `, expected ${check.expectedExitCode}` : "";
+
     // Without this line a corrupted rewrite reads as a project failure, and the
     // command re-run by hand (unrewritten) passes — see #247.
     const actuallyRan = check.rewrittenCommand
@@ -339,7 +370,7 @@ export function formatFailureContext(result: VerificationResult): string {
       : "";
 
     blocks.push(
-      `### ❌ \`${check.command}\` (exit code ${check.exitCode})${actuallyRan}\n\`\`\`${outputLabel}\n${output}\n\`\`\``,
+      `### ❌ \`${check.command}\` (exit code ${check.exitCode}${expectation})${actuallyRan}\n\`\`\`${outputLabel}\n${output}\n\`\`\``,
     );
   }
 
@@ -357,7 +388,7 @@ export function formatFailureContext(result: VerificationResult): string {
 
 export function formatFailureSignature(result: VerificationResult): string {
   return result.checks
-    .filter((check) => check.exitCode !== 0)
+    .filter((check) => !isCheckPassing(check))
     .map((check) => `${check.command.trim()}#${check.exitCode}`)
     .sort()
     .join("\n");
@@ -568,17 +599,20 @@ function isCountFlag(token: string): boolean {
   );
 }
 
-function countSearchWarning(command: string, exitCode: number): string | null {
-  if (exitCode !== 1) return null;
+function searchNoMatchWarning(command: string, exitCode: number, expectedExitCode: number): string | null {
+  if (exitCode !== 1 || expectedExitCode === 1) return null;
 
   const trimmed = command.trim();
   if (trimmed.startsWith("!")) return null;
 
   const [tool, ...args] = splitLeadingShellWords(trimmed);
   if (tool !== "grep" && tool !== "rg") return null;
-  if (!args.some(isCountFlag)) return null;
 
-  return `verification-gate: warning: '${tool} -c' returns exit 1 when count=0; for absence checks use '! ${tool} -q ...' instead.`;
+  const remedy = `for absence checks use '! ${tool} -q ...' or append '# expect-exit: 1'`;
+  if (args.some(isCountFlag)) {
+    return `verification-gate: warning: '${tool} -c' returns exit 1 when count=0; ${remedy} instead.`;
+  }
+  return `verification-gate: warning: '${tool}' exits 1 when nothing matches; ${remedy} if that is the passing outcome.`;
 }
 
 function appendStderrWarning(stderr: string, warning: string | null): string {
@@ -859,7 +893,7 @@ function isShellParseFailure(exitCode: number, stdout: string, stderr: string): 
 export function runVerificationGate(options: RunVerificationGateOptions): VerificationResult {
   const timestamp = Date.now();
 
-  const { commands, source } = discoverCommands({
+  const { commands, expectedExitCodes, source } = discoverCommands({
     preferenceCommands: options.preferenceCommands,
     taskPlanVerify: options.taskPlanVerify,
     ...(options.taskEvidence ? { taskEvidence: options.taskEvidence } : {}),
@@ -877,7 +911,8 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
 
   const checks: VerificationCheck[] = [];
 
-  for (const command of commands) {
+  for (const [commandIndex, command] of commands.entries()) {
+    const expectedExitCode = expectedExitCodes?.[commandIndex] ?? 0;
     const start = Date.now();
     const rewrittenCommand = normalizeWindowsPackageManagerCommand(
       normalizePythonCommand(rewriteCommandWithRtk(command), options.cwd),
@@ -960,12 +995,13 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
       failureClass = "shell-parse";
     }
 
-    const warning = countSearchWarning(command, exitCode);
+    const warning = searchNoMatchWarning(command, exitCode, expectedExitCode);
 
     checks.push({
       command,
       ...(rewrittenCommand !== command ? { rewrittenCommand } : {}),
       exitCode,
+      ...(expectedExitCode !== 0 ? { expectedExitCode } : {}),
       stdout,
       stderr: truncate(appendStderrWarning(stderr, warning), MAX_OUTPUT_BYTES),
       durationMs,
@@ -974,7 +1010,7 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
   }
 
   return {
-    passed: checks.every(c => c.exitCode === 0),
+    passed: checks.every(isCheckPassing),
     checks,
     discoverySource: source,
     timestamp,

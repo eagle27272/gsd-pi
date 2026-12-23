@@ -923,19 +923,21 @@ export function insertVerificationEvidence(e: {
   milestoneId: string;
   command: string;
   exitCode: number;
+  expectedExitCode?: number;
   verdict: string;
   durationMs: number;
 }): void {
   if (!getDbOrNull()!) throw new GSDError(GSD_STALE_STATE, "gsd-db: No database open");
   transaction(() => getDbOrNull()!.prepare(
-    `INSERT OR IGNORE INTO verification_evidence (task_id, slice_id, milestone_id, command, exit_code, verdict, duration_ms, created_at)
-     VALUES (:task_id, :slice_id, :milestone_id, :command, :exit_code, :verdict, :duration_ms, :created_at)`,
+    `INSERT OR IGNORE INTO verification_evidence (task_id, slice_id, milestone_id, command, exit_code, expected_exit_code, verdict, duration_ms, created_at)
+     VALUES (:task_id, :slice_id, :milestone_id, :command, :exit_code, :expected_exit_code, :verdict, :duration_ms, :created_at)`,
   ).run({
     ":task_id": e.taskId,
     ":slice_id": e.sliceId,
     ":milestone_id": e.milestoneId,
     ":command": e.command,
     ":exit_code": e.exitCode,
+    ":expected_exit_code": e.expectedExitCode ?? 0,
     ":verdict": e.verdict,
     ":duration_ms": e.durationMs,
     ":created_at": new Date().toISOString(),
@@ -1196,19 +1198,21 @@ export function getTaskVerificationEvidence(
   milestoneId: string,
   sliceId: string,
   taskId: string,
-): Array<{ command: string; exitCode: number; verdict: string; durationMs?: number }> {
+): Array<{ command: string; exitCode: number; expectedExitCode?: number; verdict: string; durationMs?: number }> {
   if (!getDbOrNull()!) return [];
   const rows = getDbOrNull()!.prepare(
-    `SELECT command, exit_code, verdict, duration_ms
+    `SELECT command, exit_code, expected_exit_code, verdict, duration_ms
      FROM verification_evidence
      WHERE milestone_id = :mid AND slice_id = :sid AND task_id = :tid
      ORDER BY id`,
   ).all({ ":mid": milestoneId, ":sid": sliceId, ":tid": taskId }) as Array<Record<string, unknown>>;
   return rows.map((row) => {
     const durationMs = toFiniteNumber(row.duration_ms);
+    const expectedExitCode = toFiniteNumber(row.expected_exit_code);
     return {
       command: String(row.command ?? ""),
       exitCode: toFiniteNumber(row.exit_code) ?? UNKNOWN_VERIFICATION_EXIT_CODE,
+      ...(expectedExitCode ? { expectedExitCode } : {}),
       verdict: String(row.verdict ?? ""),
       ...(durationMs !== undefined ? { durationMs } : {}),
     };

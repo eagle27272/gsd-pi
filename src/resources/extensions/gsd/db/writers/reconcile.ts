@@ -297,7 +297,9 @@ export function reconcileWorktreeDb(
       const hasWtAssessments = wtTableInfo("assessments").length > 0;
       const hasWtQualityGates = wtTableInfo("quality_gates").length > 0;
       const hasWtSliceDependencies = wtTableInfo("slice_dependencies").length > 0;
-      const hasWtVerificationEvidence = wtTableInfo("verification_evidence").length > 0;
+      const wtVerificationEvidenceInfo = wtTableInfo("verification_evidence");
+      const hasWtVerificationEvidence = wtVerificationEvidenceInfo.length > 0;
+      const hasWtExpectedExitCode = wtVerificationEvidenceInfo.some((col) => col["name"] === "expected_exit_code");
       const hasWtGateRuns = wtTableInfo("gate_runs").length > 0;
       const hasWtMilestoneCommitAttributions = wtTableInfo("milestone_commit_attributions").length > 0;
       const hasWtLifecycles = wtTableInfo("workflow_item_lifecycles").length > 0;
@@ -730,9 +732,11 @@ export function reconcileWorktreeDb(
         if (hasWtVerificationEvidence) {
           merged.verification_evidence = countChanges(adapter.prepare(`
             INSERT OR IGNORE INTO verification_evidence (
-              task_id, slice_id, milestone_id, command, exit_code, verdict, duration_ms, created_at
+              task_id, slice_id, milestone_id, command, exit_code, expected_exit_code, verdict, duration_ms, created_at
             )
-            SELECT task_id, slice_id, milestone_id, command, exit_code, verdict, duration_ms, created_at
+            SELECT task_id, slice_id, milestone_id, command, exit_code,
+                   ${hasWtExpectedExitCode ? "expected_exit_code" : "0"},
+                   verdict, duration_ms, created_at
             FROM wt.verification_evidence
           `).run());
         }

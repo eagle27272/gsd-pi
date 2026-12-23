@@ -1501,7 +1501,7 @@ export function registerDbTools(pi: ExtensionAPI): void {
 		promptGuidelines: [
 			"Use gsd_task_complete (or gsd_complete_task) when a task is finished and needs to be recorded.",
 			"Include verification whenever possible. If verification is omitted, the executor derives it from verificationEvidence when possible.",
-			"verificationEvidence is an array of objects with command, exitCode, verdict, durationMs.",
+			"verificationEvidence is an array of objects with command, exitCode, verdict, durationMs, and optionally expectedExitCode (default 0; set 1 when a grep/rg absence check passes by finding nothing).",
 			"The tool validates required fields and returns an error message if verification cannot be derived.",
 			"Canonical success returns attemptId, resultId, nextStage, and summaryPath while completion awaits host verification; a blocker routes to recovery.",
 			"Legacy success returns summaryPath and may report stale projection repair or a duplicate non-mutating retry; matching parameters alone do not make a replay.",
@@ -1616,6 +1616,12 @@ export function registerDbTools(pi: ExtensionAPI): void {
 							description: "Verification command that was run",
 						}),
 						exitCode: Type.Number({ description: "Exit code of the command" }),
+						expectedExitCode: Type.Optional(
+							Type.Number({
+								description:
+									"Exit code that counts as a pass for this command. Defaults to 0. Set to 1 for a bare grep/rg absence check that is meant to find nothing.",
+							}),
+						),
 						verdict: Type.String({
 							description: "Pass/fail verdict (e.g. '✅ pass', '❌ fail')",
 						}),

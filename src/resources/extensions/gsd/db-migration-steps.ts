@@ -598,3 +598,12 @@ export function applyMigrationV49MilestoneHorizontalChecklist(db: DbAdapter): vo
 export function applyMigrationV50MilestoneValidationVerdictScope(db: DbAdapter): void {
   createMilestoneValidationVerdictScopeSchemaV50(db);
 }
+
+export function applyMigrationV51VerificationExpectedExitCode(db: DbAdapter): void {
+  ensureColumn(
+    db,
+    "verification_evidence",
+    "expected_exit_code",
+    "ALTER TABLE verification_evidence ADD COLUMN expected_exit_code INTEGER NOT NULL DEFAULT 0",
+  );
+}

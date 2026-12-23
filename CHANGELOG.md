@@ -53,6 +53,14 @@ upstream **v1.18.0**. Later changes are tracked in this repository's git history
 
 ### Fixed
 
+- The verification gate no longer fails a check that correctly exits non-zero, such as a
+  `grep -q token file` absence check where no match is the passing outcome (#333). A check can
+  now declare the exit code it expects: append `# expect-exit: 1` to a task `verify` line, or set
+  `expectedExitCode` on a `gsd_task_complete` `verificationEvidence` entry. The default stays 0,
+  so an undeclared non-zero exit still fails. The evidence table gains an `expected_exit_code`
+  column (schema v51). The gate's hint for a failed `grep`/`rg` now covers any bare search that
+  exits 1, not only `-c`, and names both `! grep -q ...` and `# expect-exit: 1`; the planning and
+  execution prompts say the same.
 - The verification gate no longer fails clean Go repositories. A gate command of
   `golangci-lint run` is rewritten to `rtk golangci-lint run`, and RTK 0.33.1's
   golangci-lint handler appended its own `run` without noticing the caller had already
