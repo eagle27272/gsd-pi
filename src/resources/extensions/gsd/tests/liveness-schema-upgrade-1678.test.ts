@@ -207,7 +207,7 @@ test("#1678: opening a pre-v1.14 v46 database bootstraps liveness schema without
       userVersion: SCHEMA_VERSION,
       applicationId: stampsBefore.applicationId,
     },
-    "V47 through V49 migrations may move the version stamps to the current schema",
+    "V47 through V51 migrations may move the version stamps to the current schema",
   );
   const rowsAfter = snapshotWorkflowRows();
   assert.deepEqual(
@@ -215,6 +215,7 @@ test("#1678: opening a pre-v1.14 v46 database bootstraps liveness schema without
       ...rowsAfter,
       tasks: rowsAfter.tasks.map(({ required_workflow_tools: _requiredWorkflowTools, ...row }) => row),
       milestones: rowsAfter.milestones.map(({ horizontal_checklist: _horizontalChecklist, ...row }) => row),
+      verification_evidence: rowsAfter.verification_evidence.map(({ expected_exit_code: _expectedExitCode, ...row }) => row),
     },
     rowsBefore,
     "startup repair must not rewrite workflow-owned rows",
@@ -228,6 +229,11 @@ test("#1678: opening a pre-v1.14 v46 database bootstraps liveness schema without
     rowsAfter.milestones.map((row) => row.horizontal_checklist),
     ["[]", "[]"],
     "V49 adds horizontal_checklist with the empty default",
+  );
+  assert.deepEqual(
+    rowsAfter.verification_evidence.map((row) => row.expected_exit_code),
+    rowsBefore.verification_evidence.map(() => 0),
+    "V51 adds expected_exit_code defaulting to a zero exit code",
   );
   assert.deepEqual(getOpenWedge(basePath), { ok: true, wedge: null });
   assert.equal(fixtureHash(), sealedHash, "upgrade must not mutate its sealed source fixture");

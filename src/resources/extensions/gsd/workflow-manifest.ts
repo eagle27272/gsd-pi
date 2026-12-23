@@ -316,6 +316,7 @@ export function snapshotState(): StateManifest {
     milestone_id: r["milestone_id"] as string,
     command: r["command"] as string,
     exit_code: toNumeric(r["exit_code"]),
+    expected_exit_code: toNumeric(r["expected_exit_code"]) ?? 0,
     verdict: (r["verdict"] as string) ?? "",
     duration_ms: toNumeric(r["duration_ms"]),
     created_at: r["created_at"] as string,

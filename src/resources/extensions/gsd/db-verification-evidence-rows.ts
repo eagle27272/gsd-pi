@@ -8,6 +8,8 @@ export interface VerificationEvidenceRow {
   milestone_id: string;
   command: string;
   exit_code: number | null;
+  /** Absent on manifests written before schema v51; read as 0. */
+  expected_exit_code?: number | null;
   verdict: string;
   duration_ms: number | null;
   created_at: string;

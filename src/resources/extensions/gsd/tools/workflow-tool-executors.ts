@@ -770,6 +770,7 @@ type VerificationEvidenceInput =
   | {
       command: string;
       exitCode: number;
+      expectedExitCode?: number;
       verdict: string;
       durationMs: number;
     }
@@ -805,6 +806,7 @@ export interface TaskCompleteParams {
 type NormalizedVerificationEvidence = {
   command: string;
   exitCode: number;
+  expectedExitCode?: number;
   verdict: string;
   durationMs: number;
 };
@@ -827,7 +829,8 @@ function deriveVerificationSummary(
   const rendered = evidence.slice(0, 3).map((entry) => {
     const command = entry.command.trim() || "(unspecified command)";
     const verdict = entry.verdict.trim() || "recorded";
-    return `\`${command}\` exited ${entry.exitCode} (${verdict})`;
+    const expected = entry.expectedExitCode ? `, expected ${entry.expectedExitCode}` : "";
+    return `\`${command}\` exited ${entry.exitCode}${expected} (${verdict})`;
   });
   const suffix = evidence.length > rendered.length
     ? `; ${evidence.length - rendered.length} more check(s) recorded`
