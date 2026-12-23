@@ -607,6 +607,7 @@ export async function handleCompleteTask(
         milestoneId: params.milestoneId,
         command: evidence.command,
         exitCode: evidence.exitCode,
+        expectedExitCode: evidence.expectedExitCode,
         verdict: evidence.verdict,
         durationMs: evidence.durationMs,
       });

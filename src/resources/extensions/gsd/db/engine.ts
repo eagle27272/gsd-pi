@@ -93,6 +93,7 @@ import {
   applyMigrationV48TaskToolRequirements,
   applyMigrationV49MilestoneHorizontalChecklist,
   applyMigrationV50MilestoneValidationVerdictScope,
+  applyMigrationV51VerificationExpectedExitCode,
 } from "../db-migration-steps.js";
 import {
   createCanonicalFoundationSchemaV31,
@@ -162,7 +163,7 @@ const providerLoader = createSqliteProviderLoader({
   nodeVersion: process.versions.node,
   writeStderr: (message: string) => process.stderr.write(message),
 });
-export const SCHEMA_VERSION = 50;
+export const SCHEMA_VERSION = 51;
 
 /**
  * PRAGMA application_id stamped on every gsd.db at V46 so binaries and
@@ -413,6 +414,7 @@ function initSchema(
         applyMigrationV48TaskToolRequirements(db);
         applyMigrationV49MilestoneHorizontalChecklist(db);
         applyMigrationV50MilestoneValidationVerdictScope(db);
+        applyMigrationV51VerificationExpectedExitCode(db);
 
         // Fresh install — all tables are created above with the full current schema,
         // so it is safe to create all migration-specific indexes here.  For existing
@@ -811,6 +813,14 @@ function migrateSchema(
       applyMigrationV50MilestoneValidationVerdictScope(db);
       stampStateCutoverPragmas(db, 50);
       recordSchemaVersion(db, 50);
+    }
+
+    if (currentVersion < 51) {
+      // V51 — verification checks can declare a non-zero expected exit code
+      // (#333), so absence checks such as `grep -q` are not recorded as failures.
+      applyMigrationV51VerificationExpectedExitCode(db);
+      stampStateCutoverPragmas(db, 51);
+      recordSchemaVersion(db, 51);
     }
 
     if (_migrationFaultForTest) throw new Error("migration fault injected for test");

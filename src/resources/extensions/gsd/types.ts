@@ -87,7 +87,9 @@ export interface VerificationCheck {
   command: string; // e.g. "npm run lint"
   /** What actually ran, recorded only when RTK rewriting changed `command`. */
   rewrittenCommand?: string;
-  exitCode: number; // 0 = pass
+  exitCode: number;
+  /** Exit code that counts as a pass. Omitted when it is the default, 0. */
+  expectedExitCode?: number;
   stdout: string;
   stderr: string;
   durationMs: number;
@@ -703,6 +705,8 @@ export interface CompleteTaskParams {
   verificationEvidence?: Array<{
     command: string;
     exitCode: number;
+    /** Exit code that counts as a pass; defaults to 0. Use 1 for `grep -q` absence checks. */
+    expectedExitCode?: number;
     verdict: string;
     durationMs: number;
   }>;

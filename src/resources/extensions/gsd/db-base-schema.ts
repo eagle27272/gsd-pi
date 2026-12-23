@@ -227,6 +227,7 @@ export function createBaseSchemaObjects(db: DbAdapter, hooks: BaseSchemaHooks): 
       milestone_id TEXT NOT NULL DEFAULT '',
       command TEXT NOT NULL DEFAULT '',
       exit_code INTEGER DEFAULT 0,
+      expected_exit_code INTEGER NOT NULL DEFAULT 0,
       verdict TEXT NOT NULL DEFAULT '',
       duration_ms INTEGER DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT '',
