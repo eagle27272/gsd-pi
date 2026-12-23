@@ -124,6 +124,7 @@ history below explains each migration without duplicating that live value.
 | V48 | **Task execution-tool requirements**: adds `tasks.required_workflow_tools` as a non-null JSON-array column defaulting to `[]`; planning and replanning persist the workflow tools each Task expects its execution unit to expose |
 | V49 | **Milestone horizontal checklist**: adds `milestones.horizontal_checklist` as a non-null JSON-array column defaulting to `[]`; `gsd_plan_milestone` persists the cross-cutting concerns the planner considered and the roadmap projection renders them |
 | V50 | **Per-class Technical Verdict scope** (#223): recreates the verdict-scope trigger so only the `milestone-validation:aggregate` criterion needs a `succeeded` Attempt Result to record `pass`; a `needs-attention` or `needs-remediation` Milestone can now record that an individual planned verification class passed. Adds no tables |
+| V51 | **Expected verification exit code** (#333): adds `verification_evidence.expected_exit_code` as a non-null integer defaulting to `0`; a check that declares a non-zero expected exit code, such as a `grep -q` absence check expecting `1`, qualifies when its exit code matches |
 
 ---
 
@@ -302,6 +303,7 @@ slice_id     TEXT NOT NULL DEFAULT ''
 milestone_id TEXT NOT NULL DEFAULT ''
 command      TEXT NOT NULL DEFAULT ''
 exit_code    INTEGER DEFAULT 0
+expected_exit_code INTEGER NOT NULL DEFAULT 0   -- V51
 verdict      TEXT NOT NULL DEFAULT ''
 duration_ms  INTEGER DEFAULT 0
 created_at   TEXT NOT NULL DEFAULT ''

@@ -54,6 +54,7 @@ export interface TaskCompletionIdentity {
 export interface StagedVerificationEvidence {
   command: string;
   exitCode: number;
+  expectedExitCode?: number;
   verdict: string;
   durationMs: number;
 }
@@ -502,6 +503,7 @@ export async function stageTaskCompletion(
       verificationEvidence: input.completion.verificationEvidence.map((evidence) => ({
         command: evidence.command,
         exitCode: evidence.exitCode,
+        ...(evidence.expectedExitCode ? { expectedExitCode: evidence.expectedExitCode } : {}),
         verdict: evidence.verdict,
         durationMs: evidence.durationMs,
       })),

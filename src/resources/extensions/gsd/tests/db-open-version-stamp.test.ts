@@ -64,7 +64,7 @@ function makeV45Database(dbPath: string): void {
   closeDatabase();
 }
 
-test("v45→v50 migration stamps application_id, user_version, and schema_version (with backup)", () => {
+test("v45→v51 migration stamps application_id, user_version, and schema_version (with backup)", () => {
   const dir = makeTempDir();
   const dbPath = join(dir, "gsd.db");
   makeV45Database(dbPath);
@@ -72,12 +72,13 @@ test("v45→v50 migration stamps application_id, user_version, and schema_versio
   assert.equal(openDatabase(dbPath), true);
   const db = _getAdapter();
   assert.ok(db);
-  assert.equal(SCHEMA_VERSION, 50);
+  assert.equal(SCHEMA_VERSION, 51);
   assert.equal(pragmaInt(db, "application_id"), GSD_APPLICATION_ID);
-  assert.equal(pragmaInt(db, "user_version"), 50);
-  assert.equal(maxSchemaVersion(db), 50);
+  assert.equal(pragmaInt(db, "user_version"), 51);
+  assert.equal(maxSchemaVersion(db), 51);
   assert.ok(db.prepare("PRAGMA table_info(tasks)").all().some((column) => column["name"] === "required_workflow_tools"));
   assert.ok(db.prepare("PRAGMA table_info(milestones)").all().some((column) => column["name"] === "horizontal_checklist"));
+  assert.ok(db.prepare("PRAGMA table_info(verification_evidence)").all().some((column) => column["name"] === "expected_exit_code"));
   // The migration left a verified same-directory backup of the v45 database
   // (creation aborts the migration when verification fails).
   assert.equal(existsSync(`${dbPath}.backup-v45`), true);
@@ -90,17 +91,17 @@ test("fresh databases get the same three V46 stamps as migrated databases", () =
   const db = _getAdapter();
   assert.ok(db);
   assert.equal(pragmaInt(db, "application_id"), GSD_APPLICATION_ID);
-  assert.equal(pragmaInt(db, "user_version"), 50);
-  assert.equal(maxSchemaVersion(db), 50);
+  assert.equal(pragmaInt(db, "user_version"), 51);
+  assert.equal(maxSchemaVersion(db), 51);
 });
 
-test("opening a newer (v51) database throws SchemaTooNewError with the exact message", () => {
+test("opening a newer (v52) database throws SchemaTooNewError with the exact message", () => {
   const dir = makeTempDir();
   const dbPath = join(dir, "gsd.db");
   assert.equal(openDatabase(dbPath), true);
   const db = _getAdapter();
   assert.ok(db);
-  recordSchemaVersion(db, 51);
+  recordSchemaVersion(db, 52);
   closeDatabase();
 
   let thrown: unknown;
@@ -112,12 +113,12 @@ test("opening a newer (v51) database throws SchemaTooNewError with the exact mes
   assert.ok(thrown instanceof SchemaTooNewError, `expected SchemaTooNewError, got ${String(thrown)}`);
   assert.equal(isSchemaTooNewError(thrown), true);
   assert.equal(thrown.name, "GSDSchemaTooNewError");
-  assert.equal(thrown.currentVersion, 51);
-  assert.equal(thrown.supportedVersion, 50);
-  assert.match(thrown.message, /newer than the v50 this gsd-pi supports/);
+  assert.equal(thrown.currentVersion, 52);
+  assert.equal(thrown.supportedVersion, 51);
+  assert.match(thrown.message, /newer than the v51 this gsd-pi supports/);
   assert.equal(
     thrown.message,
-    "gsd.db schema is v51, newer than the v50 this gsd-pi supports. " +
+    "gsd.db schema is v52, newer than the v51 this gsd-pi supports. " +
     "Update gsd-pi (npm i -g @opengsd/gsd-pi) before opening this project.",
   );
 });
@@ -130,7 +131,7 @@ test("openWorkflowDatabase maps refuse-newer to a schema-too-new result with the
   assert.equal(openDatabase(dbPath), true);
   const db = _getAdapter();
   assert.ok(db);
-  recordSchemaVersion(db, 51);
+  recordSchemaVersion(db, 52);
   closeDatabase();
 
   const result = openWorkflowDatabase(dir);
@@ -140,7 +141,7 @@ test("openWorkflowDatabase maps refuse-newer to a schema-too-new result with the
   assert.ok(result.error instanceof SchemaTooNewError);
   assert.equal(
     result.error.message,
-    "gsd.db schema is v51, newer than the v50 this gsd-pi supports. " +
+    "gsd.db schema is v52, newer than the v51 this gsd-pi supports. " +
     "Update gsd-pi (npm i -g @opengsd/gsd-pi) before opening this project.",
   );
 });

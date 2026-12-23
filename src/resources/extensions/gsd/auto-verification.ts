@@ -40,6 +40,7 @@ import {
   formatFailureSignature,
   captureRuntimeErrors,
   runDependencyAudit,
+  isCheckPassing,
 } from "./verification-gate.js";
 import type { VerificationTarget, TaskVerificationEvidence } from "./verification-gate.js";
 import { writeVerificationJSON, type PostExecutionCheckJSON, type EvidenceJSON } from "./verification-evidence.js";
@@ -196,7 +197,7 @@ function recordHostTechnicalVerdict(input: {
       workingDirectory: s.basePath,
       startedAt: new Date(startedAtMs).toISOString(),
       endedAt: new Date(endedAtMs).toISOString(),
-      exitCode: input.verdict === "pass" ? 0 : (input.result.checks.find((check) => check.exitCode !== 0)?.exitCode ?? 1),
+      exitCode: input.verdict === "pass" ? 0 : (input.result.checks.find((check) => !isCheckPassing(check))?.exitCode || 1),
       observation: input.verdict === "pass" ? "passed" : input.verdict === "fail" ? "failed" : "inconclusive",
       durableOutputRef: `db://host-verification/${input.attempt.attemptId}`,
       environment: {
@@ -1080,14 +1081,14 @@ export async function runPostUnitVerification(
 
     // Auto-fix retry preferences
     if (result.checks.length > 0) {
-      const passCount = result.checks.filter((c) => c.exitCode === 0).length;
+      const passCount = result.checks.filter(isCheckPassing).length;
       const total = result.checks.length;
       if (result.passed) {
         ctx.ui.notify(formatPostUnitStatusCard("✓ Verification Gate", `${passCount}/${total} checks passed`));
       } else if (unrunnableCheck) {
         ctx.ui.notify(formatPostUnitStatusCard("⚠ Verification Gate", verdict.failureContext), "warning");
       } else {
-        const failures = result.checks.filter((c) => c.exitCode !== 0);
+        const failures = result.checks.filter((c) => !isCheckPassing(c));
         const failNames = failures.map((f) => f.command).join(", ");
         ctx.ui.notify(formatPostUnitStatusCard("✕ Verification Gate", `FAILED — ${failNames}`));
         process.stderr.write(
@@ -1337,7 +1338,7 @@ export async function runPostUnitVerification(
         canonicalVerdictWriteStarted = false;
         if (hostTechnicalVerdict !== "pass") {
           const failingCheck = result.checks.find((check) => check.failureClass === "timeout")
-            ?? result.checks.find((check) => check.exitCode !== 0);
+            ?? result.checks.find((check) => !isCheckPassing(check));
           durableRecovery = routeHostTechnicalFailure(taskAuthority, latestAttempt, {
             verdictId: recordedVerdict.verdictId,
             evidenceId: recordedVerdict.evidenceId,
@@ -1595,8 +1596,9 @@ function writeVerificationJSONWithPostExec(
     checks: result.checks.map((check) => ({
       command: check.command,
       exitCode: check.exitCode,
+      ...(check.expectedExitCode ? { expectedExitCode: check.expectedExitCode } : {}),
       durationMs: check.durationMs,
-      verdict: check.exitCode === 0 ? "pass" : "fail",
+      verdict: isCheckPassing(check) ? "pass" : "fail",
     })),
     ...(retryAttempt !== undefined ? { retryAttempt } : {}),
     ...(maxRetries !== undefined ? { maxRetries } : {}),

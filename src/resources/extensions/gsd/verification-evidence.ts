@@ -12,12 +12,14 @@
 import { join } from "node:path";
 import { atomicWriteSync } from "./atomic-write.js";
 import type { VerificationResult } from "./types.ts";
+import { isCheckPassing } from "./verification-gate.js";
 
 // ─── JSON Evidence Artifact ──────────────────────────────────────────────────
 
 export interface EvidenceCheckJSON {
   command: string;
   exitCode: number;
+  expectedExitCode?: number;
   durationMs: number;
   verdict: "pass" | "fail" | "inconclusive";
   failureClass?: "timeout" | "command-not-found" | "shell-parse";
@@ -150,16 +152,18 @@ export function writeVerificationJSON(
     passed: result.passed,
     discoverySource: result.discoverySource,
     checks: result.checks.map((check) => {
-      const stdoutExcerpt = check.exitCode === 0 ? undefined : boundedOutputExcerpt(check.stdout);
-      const stderrExcerpt = check.exitCode === 0 ? undefined : boundedOutputExcerpt(check.stderr);
+      const checkPassed = isCheckPassing(check);
+      const stdoutExcerpt = checkPassed ? undefined : boundedOutputExcerpt(check.stdout);
+      const stderrExcerpt = checkPassed ? undefined : boundedOutputExcerpt(check.stderr);
       return {
         command: check.command,
         ...(check.rewrittenCommand ? { rewrittenCommand: check.rewrittenCommand } : {}),
         exitCode: check.exitCode,
+        ...(check.expectedExitCode ? { expectedExitCode: check.expectedExitCode } : {}),
         durationMs: check.durationMs,
         verdict: check.failureClass === "command-not-found" || check.failureClass === "shell-parse"
           ? "inconclusive"
-          : check.exitCode === 0
+          : checkPassed
             ? "pass"
             : "fail",
         ...(check.failureClass ? { failureClass: check.failureClass } : {}),
@@ -264,8 +268,8 @@ export function formatEvidenceTable(result: VerificationResult): string {
   for (let i = 0; i < result.checks.length; i++) {
     const check = result.checks[i];
     const num = i + 1;
-    const verdict =
-      check.exitCode === 0 ? "✅ pass" : "❌ fail";
+    const verdict = isCheckPassing(check) ? "✅ pass" : "❌ fail";
+    const exitCell = check.expectedExitCode ? `${check.exitCode} (expected ${check.expectedExitCode})` : `${check.exitCode}`;
     const duration = formatDurationSecs(check.durationMs);
 
     const command = check.rewrittenCommand
@@ -273,7 +277,7 @@ export function formatEvidenceTable(result: VerificationResult): string {
       : check.command;
 
     lines.push(
-      `| ${num} | ${command} | ${check.exitCode} | ${verdict} | ${duration} |`,
+      `| ${num} | ${command} | ${exitCell} | ${verdict} | ${duration} |`,
     );
   }
 
