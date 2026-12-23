@@ -79,7 +79,7 @@ export interface TaskVerificationEvidence {
 }
 
 /** Whether a command's exit code is the one its check declared as passing. */
-export function meetsExpectedExitCode(record: { exitCode: number; expectedExitCode?: number }): boolean {
+function meetsExpectedExitCode(record: { exitCode: number; expectedExitCode?: number }): boolean {
   return record.exitCode === (record.expectedExitCode ?? 0);
 }
 
