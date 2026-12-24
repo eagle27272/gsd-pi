@@ -3,7 +3,7 @@
 // Discovery order (D003): task plan verify → preference → package.json scripts.
 // First non-empty source wins.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -802,6 +802,8 @@ export interface RunVerificationGateOptions {
   /** Per-command timeout in ms. Defaults to 120 000 (2 minutes). */
   commandTimeoutMs?: number;
   onEvent?: (event: VerificationGateEvent) => void;
+  /** Aborting kills the running check and starts no further commands. */
+  signal?: AbortSignal;
 }
 
 export type VerificationGateEvent =
@@ -865,26 +867,70 @@ interface ShellCommandOutcome {
   timedOut: boolean;
 }
 
+const liveVerificationChildren = new Set<ChildProcess>();
+const liveVerificationOutputDirs = new Set<string>();
+let exitCleanupRegistered = false;
+
+function killLiveVerificationChildren(): number {
+  const count = liveVerificationChildren.size;
+  for (const child of liveVerificationChildren) child.kill("SIGKILL");
+  liveVerificationChildren.clear();
+  return count;
+}
+
+// A signal handler that calls process.exit() mid-check would otherwise orphan the
+// child (its timeout dies with this process) and skip the temp-dir cleanup.
+function ensureExitCleanupRegistered(): void {
+  if (exitCleanupRegistered) return;
+  exitCleanupRegistered = true;
+  process.once("exit", () => {
+    killLiveVerificationChildren();
+    for (const dir of liveVerificationOutputDirs) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // Best effort during exit; nothing can report the failure.
+      }
+    }
+    liveVerificationOutputDirs.clear();
+  });
+}
+
+export const _killLiveVerificationChildrenForTest = killLiveVerificationChildren;
+
 // spawn's own `timeout` option cannot tell a timeout from an external kill, so the timer is owned here.
 function spawnShellCommand(
   shellBin: string,
   shellArgs: string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; stdoutFd: number; stderrFd: number; timeoutMs: number },
+  opts: {
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    stdoutFd: number;
+    stderrFd: number;
+    timeoutMs: number;
+    signal?: AbortSignal;
+  },
 ): Promise<ShellCommandOutcome> {
   return new Promise((resolve) => {
     let timedOut = false;
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
+    let child: ChildProcess | undefined;
+    const onAbort = () => {
+      child?.kill("SIGTERM");
+    };
     const settle = (outcome: Omit<ShellCommandOutcome, "timedOut">) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      if (child) liveVerificationChildren.delete(child);
       resolve({ ...outcome, timedOut });
     };
 
-    let child: ReturnType<typeof spawn>;
+    let spawned: ChildProcess;
     try {
-      child = spawn(shellBin, shellArgs, {
+      spawned = spawn(shellBin, shellArgs, {
         cwd: opts.cwd,
         env: opts.env,
         stdio: ["ignore", opts.stdoutFd, opts.stderrFd],
@@ -894,16 +940,21 @@ function spawnShellCommand(
       settle({ status: null, signal: null, error: error as NodeJS.ErrnoException });
       return;
     }
+    child = spawned;
+    ensureExitCleanupRegistered();
+    liveVerificationChildren.add(spawned);
     timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
+      spawned.kill("SIGTERM");
     }, opts.timeoutMs);
-    child.once("error", (error: NodeJS.ErrnoException) => {
+    spawned.once("error", (error: NodeJS.ErrnoException) => {
       settle({ status: null, signal: null, error });
     });
-    child.once("close", (status, signal) => {
+    spawned.once("close", (status, signal) => {
       settle({ status, signal });
     });
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -967,6 +1018,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
   };
 
   for (const [commandIndex, command] of commands.entries()) {
+    if (options.signal?.aborted) break;
     const expectedExitCode = expectedExitCodes?.[commandIndex] ?? 0;
     emit({ type: "check-start", index: commandIndex, total, command });
     const start = Date.now();
@@ -986,6 +1038,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
           rewrittenCommand,
         ];
     const outputDir = mkdtempSync(join(tmpdir(), "gsd-verification-"));
+    liveVerificationOutputDirs.add(outputDir);
     const stdoutPath = join(outputDir, "stdout");
     const stderrPath = join(outputDir, "stderr");
     const stdoutFd = openSync(stdoutPath, "w");
@@ -1000,6 +1053,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
         stdoutFd,
         stderrFd,
         timeoutMs: options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+        signal: options.signal,
       });
       stdout = readBoundedCommandOutput(stdoutPath);
       capturedStderr = readBoundedCommandOutput(stderrPath);
@@ -1007,6 +1061,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
       closeSync(stdoutFd);
       closeSync(stderrFd);
       rmSync(outputDir, { recursive: true, force: true });
+      liveVerificationOutputDirs.delete(outputDir);
     }
     const durationMs = Date.now() - start;
 
@@ -1064,7 +1119,8 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
   }
 
   return {
-    passed: checks.every(isCheckPassing),
+    // An aborted run that skipped commands must not read as a pass.
+    passed: checks.length === total && checks.every(isCheckPassing),
     checks,
     discoverySource: source,
     timestamp,
@@ -1079,6 +1135,7 @@ export async function runVerificationGateForTargets(options: {
   taskEvidence?: TaskVerificationEvidence[];
   commandTimeoutMs?: number;
   onEvent?: (event: VerificationGateEvent) => void;
+  signal?: AbortSignal;
 }): Promise<VerificationResult> {
   const timestamp = Date.now();
   if (options.targets.length === 0) {
@@ -1095,12 +1152,17 @@ export async function runVerificationGateForTargets(options: {
   let passed = true;
 
   for (const target of options.targets) {
+    if (options.signal?.aborted) {
+      passed = false;
+      break;
+    }
     const result = await runVerificationGate({
       cwd: target.cwd,
       preferenceCommands: options.preferenceCommands ?? target.preferenceCommands,
       taskPlanVerify: options.taskPlanVerify,
       ...(options.taskEvidence ? { taskEvidence: options.taskEvidence } : {}),
       commandTimeoutMs: options.commandTimeoutMs,
+      signal: options.signal,
       ...(options.onEvent
         ? { onEvent: (event: VerificationGateEvent) => options.onEvent?.({ ...event, targetId: target.id }) }
         : {}),

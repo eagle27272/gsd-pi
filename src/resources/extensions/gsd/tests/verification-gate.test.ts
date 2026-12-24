@@ -17,12 +17,12 @@
 
 import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines, type VerificationGateEvent } from "../verification-gate.ts";
+import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines, _killLiveVerificationChildrenForTest, type VerificationGateEvent } from "../verification-gate.ts";
 import { validatePreferences } from "../preferences.ts";
 
 function makeTempDir(prefix: string): string {
@@ -1060,6 +1060,123 @@ test("gate execution uses the given cwd", async () => {
     assert.ok(
       stderrWrites.some((line) => line.includes("verification-gate: onEvent handler threw: boom")),
     );
+  });
+
+  test("an aborted signal kills the running check and starts no further commands", async () => {
+    const controller = new AbortController();
+    const events: VerificationGateEvent[] = [];
+    const startedAt = Date.now();
+    const result = await withRtkDisabled(() => runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["sleep 5", "echo never"],
+      signal: controller.signal,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "check-start" && event.index === 0) setTimeout(() => controller.abort(), 100);
+      },
+    }));
+
+    assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
+    assert.equal(result.checks.length, 1);
+    assert.equal(result.passed, false);
+    assert.deepEqual(
+      events.filter((event) => event.type === "check-start").map((event) => event.index),
+      [0],
+    );
+  });
+
+  test("multi-target runs forward the abort signal and tag events with the target", async () => {
+    const frontend = join(tmp, "frontend");
+    const backend = join(tmp, "backend");
+    mkdirSync(frontend, { recursive: true });
+    mkdirSync(backend, { recursive: true });
+    const controller = new AbortController();
+    const events: VerificationGateEvent[] = [];
+    const startedAt = Date.now();
+
+    const result = await withRtkDisabled(() => runVerificationGateForTargets({
+      targets: [
+        { id: "frontend", cwd: frontend },
+        { id: "backend", cwd: backend },
+      ],
+      preferenceCommands: ["sleep 5"],
+      signal: controller.signal,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "check-start") setTimeout(() => controller.abort(), 100);
+      },
+    }));
+
+    assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
+    assert.equal(result.passed, false);
+    assert.deepEqual(result.checks.map((check) => check.command), ["[frontend] sleep 5"]);
+    assert.deepEqual(
+      events.map((event) => [event.type, event.targetId]),
+      [["check-start", "frontend"], ["check-complete", "frontend"]],
+    );
+  });
+
+  test("the exit cleanup kills a running check, and a settled check leaves nothing to kill", async () => {
+    let started!: () => void;
+    const checkStarted = new Promise<void>((resolve) => { started = resolve; });
+    const startedAt = Date.now();
+    const pending = withRtkDisabled(() => runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["sleep 30"],
+      onEvent: (event) => { if (event.type === "check-start") started(); },
+    }));
+    await checkStarted;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(_killLiveVerificationChildrenForTest(), 1);
+    const result = await pending;
+    assert.ok(Date.now() - startedAt < 5000, `killed check took ${Date.now() - startedAt}ms to settle`);
+    assert.notEqual(result.checks[0]?.exitCode, 0);
+    assert.equal(_killLiveVerificationChildrenForTest(), 0);
+
+    await runVerificationGate({ cwd: tmp, preferenceCommands: ["echo ok"] });
+    assert.equal(_killLiveVerificationChildrenForTest(), 0);
+  });
+
+  test("process exit during a check kills the child and removes its temp output dir", { skip: process.platform === "win32" }, async () => {
+    const thisDir = dirname(fileURLToPath(import.meta.url));
+    const gatePath = join(thisDir, "..", "verification-gate.ts");
+    const resolverPath = join(thisDir, "resolve-ts.mjs");
+    const childTmp = join(tmp, "child-tmp");
+    mkdirSync(childTmp, { recursive: true });
+    const pidFile = join(tmp, "check.pid");
+    const script = [
+      `import { runVerificationGate } from ${JSON.stringify(pathToFileURL(gatePath).href)};`,
+      `await runVerificationGate({`,
+      `  cwd: ${JSON.stringify(tmp)},`,
+      `  preferenceCommands: [${JSON.stringify(`echo $$ > ${pidFile} && exec sleep 30`)}],`,
+      `  onEvent: (event) => { if (event.type === "check-start") setTimeout(() => process.exit(0), 300); },`,
+      `});`,
+    ].join("\n");
+    const child = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(resolverPath).href, "--experimental-strip-types", "--input-type=module", "-e", script],
+      { encoding: "utf-8", timeout: 20_000, env: { ...process.env, TMPDIR: childTmp, GSD_RTK_DISABLED: "1" } },
+    );
+    assert.equal(child.status, 0, child.stderr);
+
+    const checkPid = Number(readFileSync(pidFile, "utf-8").trim());
+    const isAlive = () => {
+      try {
+        process.kill(checkPid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const deadline = Date.now() + 2000;
+      while (isAlive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(isAlive(), false, "the check child must not outlive its parent");
+      assert.deepEqual(readdirSync(childTmp).filter((name) => name.startsWith("gsd-verification-")), []);
+    } finally {
+      if (isAlive()) process.kill(checkPid, "SIGKILL");
+    }
   });
 });
 
