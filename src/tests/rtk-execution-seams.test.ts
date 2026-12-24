@@ -141,7 +141,7 @@ test("shared RTK helper falls back to the managed RTK path when GSD_RTK_PATH is 
 
 test("verification gate executes the RTK-rewritten command", async () => {
   await withFakeRtk({ "echo raw": "echo rewritten" }, async () => {
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       basePath: process.cwd(),
       unitId: "T-RTK",
       cwd: process.cwd(),
@@ -156,7 +156,7 @@ test("verification gate executes the RTK-rewritten command", async () => {
 
 test("verification gate reports the rewritten command when an RTK rewrite fails the check", async () => {
   await withFakeRtk({ "golangci-lint run": "exit 7" }, async () => {
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       basePath: process.cwd(),
       unitId: "T-RTK-FAIL",
       cwd: process.cwd(),
@@ -176,7 +176,7 @@ test("verification gate reports the rewritten command when an RTK rewrite fails 
 
 test("verification gate omits rewrittenCommand when RTK leaves the command alone", async () => {
   await withFakeRtk({ "true": "true" }, async () => {
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       basePath: process.cwd(),
       unitId: "T-RTK-NOOP",
       cwd: process.cwd(),

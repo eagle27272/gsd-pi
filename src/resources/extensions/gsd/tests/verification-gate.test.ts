@@ -17,13 +17,14 @@
 
 import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines } from "../verification-gate.ts";
+import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines, _killLiveVerificationChildrenForTest, type VerificationGateEvent } from "../verification-gate.ts";
 import { validatePreferences } from "../preferences.ts";
+import { _resetLogs, drainLogs } from "../workflow-logger.ts";
 
 function makeTempDir(prefix: string): string {
   const dir = join(
@@ -34,11 +35,11 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-function withRtkDisabled<T>(callback: () => T): T {
+async function withRtkDisabled<T>(callback: () => T | Promise<T>): Promise<T> {
   const previous = process.env.GSD_RTK_DISABLED;
   process.env.GSD_RTK_DISABLED = "1";
   try {
-    return callback();
+    return await callback();
   } finally {
     if (previous === undefined) {
       delete process.env.GSD_RTK_DISABLED;
@@ -606,8 +607,8 @@ describe("verification-gate: execution", () => {
   beforeEach(() => { tmp = makeTempDir("vg-exec"); });
   afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
-  test("all commands pass → gate passes", () => {
-    const result = runVerificationGate({
+  test("all commands pass → gate passes", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["echo hello", "echo world"],
     });
@@ -621,11 +622,11 @@ describe("verification-gate: execution", () => {
     assert.equal(typeof result.timestamp, "number");
   });
 
-  test("executes nested-quote node -e commands without mangling (#1939)", () => {
+  test("executes nested-quote node -e commands without mangling (#1939)", async () => {
     writeFileSync(join(tmp, "nested-quote-probe.txt"), "ready\n");
     const command = String.raw`node -e "const fs=require('node:fs'); if (!fs.readFileSync(\"nested-quote-probe.txt\", 'utf8').includes(\"ready\")) process.exit(2)"`;
 
-    const result = withRtkDisabled(() => runVerificationGate({
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: [command],
     }));
@@ -634,8 +635,8 @@ describe("verification-gate: execution", () => {
     assert.equal(result.checks[0]?.exitCode, 0);
   });
 
-  test("shell parser failures are tagged as execution faults (#1939)", () => {
-    const result = withRtkDisabled(() => runVerificationGate({
+  test("shell parser failures are tagged as execution faults (#1939)", async () => {
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: [`node -e '\"const'`],
     }));
@@ -647,8 +648,8 @@ describe("verification-gate: execution", () => {
     assert.equal(result.checks[0]?.failureClass, "shell-parse");
   });
 
-  test("passing task evidence prevents unrelated preference verification from failing an artifact task (#1431)", () => {
-    const result = runVerificationGate({
+  test("passing task evidence prevents unrelated preference verification from failing an artifact task (#1431)", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
       taskPlanVerify: "Planning artifacts exist and contain all required sections",
       preferenceCommands: ["node -e 'process.exit(9)'"],
@@ -663,7 +664,7 @@ describe("verification-gate: execution", () => {
     assert.deepEqual(result.checks, []);
   });
 
-  test("host verification removes GSD control-plane routing while preserving ordinary environment", () => {
+  test("host verification removes GSD control-plane routing while preserving ordinary environment", async () => {
     const routingKeys = [
       "GSD_PROJECT_ROOT",
       "GSD_MILESTONE_LOCK",
@@ -681,7 +682,7 @@ describe("verification-gate: execution", () => {
       `process.stdout.write(JSON.stringify({ routing: ${JSON.stringify(routingKeys)}.map((key) => process.env[key]), sentinel: process.env.VERIFICATION_CHILD_SENTINEL }));\n`,
     );
     try {
-      const result = runVerificationGate({
+      const result = await runVerificationGate({
         cwd: tmp,
         preferenceCommands: ["node verification-env-probe.js"],
       });
@@ -702,8 +703,8 @@ describe("verification-gate: execution", () => {
     }
   });
 
-  test("one command fails → gate fails with exit code + stderr", () => {
-    const result = runVerificationGate({
+  test("one command fails → gate fails with exit code + stderr", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["echo ok", "sh -c 'echo err >&2; exit 1'"],
     });
@@ -714,10 +715,10 @@ describe("verification-gate: execution", () => {
     assert.ok(result.checks[1].stderr.includes("err"));
   });
 
-  test("grep -c zero-match failure includes absence-check warning", () => {
+  test("grep -c zero-match failure includes absence-check warning", async () => {
     writeFileSync(join(tmp, "sample.txt"), "present\n");
 
-    const result = withRtkDisabled(() => runVerificationGate({
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["grep -c missing sample.txt"],
     }));
@@ -731,10 +732,10 @@ describe("verification-gate: execution", () => {
     assert.match(result.checks[0].stderr, /! grep -q/);
   });
 
-  test("grep -c matching count does not warn", () => {
+  test("grep -c matching count does not warn", async () => {
     writeFileSync(join(tmp, "sample.txt"), "present\n");
 
-    const result = withRtkDisabled(() => runVerificationGate({
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["grep -c present sample.txt"],
     }));
@@ -746,8 +747,8 @@ describe("verification-gate: execution", () => {
     assert.equal(result.checks[0].stderr, "");
   });
 
-  test("no commands discovered → gate passes with 0 checks", () => {
-    const result = runVerificationGate({
+  test("no commands discovered → gate passes with 0 checks", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
     });
     assert.equal(result.passed, true);
@@ -755,8 +756,8 @@ describe("verification-gate: execution", () => {
     assert.equal(result.discoverySource, "none");
   });
 
-  test("command not found → inconclusive infrastructure failure", () => {
-    const result = withRtkDisabled(() => runVerificationGate({
+  test("command not found → inconclusive infrastructure failure", async () => {
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["__nonexistent_command_xyz_42__"],
     }));
@@ -767,12 +768,12 @@ describe("verification-gate: execution", () => {
     assert.ok(result.checks[0].durationMs >= 0);
   });
 
-  test("Windows cmd missing-command stderr is classified despite exit code 1 (#1943)", () => {
+  test("Windows cmd missing-command stderr is classified despite exit code 1 (#1943)", async () => {
     writeFileSync(
       join(tmp, "windows-command-not-found.cjs"),
       `process.stderr.write("'grep' is not recognized as an internal or external command"); process.exit(1);\n`,
     );
-    const result = withRtkDisabled(() => runVerificationGate({
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["node windows-command-not-found.cjs"],
     }));
@@ -785,13 +786,13 @@ describe("verification-gate: execution", () => {
   test("no DEP0190 deprecation warning when running commands", () => {
     // Run a subprocess with --throw-deprecation so any DeprecationWarning
     // becomes a thrown error (non-zero exit). The fix passes the command
-    // string to sh -c explicitly instead of using spawnSync(cmd, {shell:true}).
+    // string to sh -c explicitly instead of using spawn(cmd, {shell:true}).
     const thisDir = dirname(fileURLToPath(import.meta.url));
     const gatePath = join(thisDir, "..", "verification-gate.ts");
     const resolverPath = join(thisDir, "resolve-ts.mjs");
     const script = [
       `import { runVerificationGate } from ${JSON.stringify(pathToFileURL(gatePath).href)};`,
-      `runVerificationGate({`,
+      `await runVerificationGate({`,
       `  cwd: ${JSON.stringify(tmp)},`,
       `  preferenceCommands: ["echo dep0190-check"],`,
       `});`,
@@ -816,8 +817,8 @@ describe("verification-gate: execution", () => {
     );
   });
 
-  test("each check has durationMs", () => {
-    const result = runVerificationGate({
+  test("each check has durationMs", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["echo fast"],
     });
@@ -826,9 +827,36 @@ describe("verification-gate: execution", () => {
     assert.ok(result.checks[0].durationMs >= 0);
   });
 
-  test("one command fails — remaining commands still run (non-short-circuit)", () => {
+  test("runVerificationGate: does not block the event loop while a check runs", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => { ticks++; }, 20);
+    try {
+      const pending = await withRtkDisabled(() => runVerificationGate({
+        cwd: tmp,
+        preferenceCommands: ["sleep 0.4"],
+      }));
+      const result = await pending;
+      assert.equal(result.passed, true);
+    } finally {
+      clearInterval(timer);
+    }
+    assert.ok(ticks >= 5, `event loop should keep ticking during the check, got ${ticks} ticks`);
+  });
+
+  test("a fast check leaves no pending timeout timer", async () => {
+    const countTimers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+    const before = countTimers();
+    await runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["echo ok"],
+      commandTimeoutMs: 120_000,
+    });
+    assert.ok(countTimers() <= before, "the timeout timer must be cleared once the check settles");
+  });
+
+  test("one command fails — remaining commands still run (non-short-circuit)", async () => {
     // First fails, second and third should still execute
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: [
         "sh -c 'exit 1'",
@@ -845,7 +873,7 @@ describe("verification-gate: execution", () => {
     assert.ok(result.checks[2].stdout.includes("third"));
   });
 
-  test("large failure output preserves the exit code and trailing test summary", () => {
+  test("large failure output preserves the exit code and trailing test summary", async () => {
     const scriptPath = join(tmp, "large-failure.cjs");
     writeFileSync(scriptPath, [
       'process.stdout.write("failure details\\n");',
@@ -854,7 +882,7 @@ describe("verification-gate: execution", () => {
       "process.exitCode = 1;",
     ].join("\n"));
 
-    const result = withRtkDisabled(() => runVerificationGate({
+    const result = await withRtkDisabled(() => runVerificationGate({
       cwd: tmp,
       preferenceCommands: [`${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)}`],
     }));
@@ -865,9 +893,9 @@ describe("verification-gate: execution", () => {
     assert.doesNotMatch(result.checks[0].stderr, /ENOBUFS/);
   });
 
-test("gate execution uses cwd for spawnSync", () => {
+test("gate execution uses the given cwd", async () => {
     // pwd should report the temp dir
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["pwd"],
     });
@@ -877,13 +905,13 @@ test("gate execution uses cwd for spawnSync", () => {
     assert.ok(result.checks[0].stdout.trim().length > 0, "pwd should produce output");
   });
 
-  test("multi-target execution runs verification in each repository root", () => {
+  test("multi-target execution runs verification in each repository root", async () => {
     const frontend = join(tmp, "frontend");
     const backend = join(tmp, "backend");
     mkdirSync(frontend, { recursive: true });
     mkdirSync(backend, { recursive: true });
 
-    const result = runVerificationGateForTargets({
+    const result = await runVerificationGateForTargets({
       targets: [
         { id: "frontend", cwd: frontend },
         { id: "backend", cwd: backend },
@@ -899,7 +927,7 @@ test("gate execution uses cwd for spawnSync", () => {
     assert.equal(result.discoverySource, "preference");
   });
 
-  test("multi-target execution falls back to per-repo package.json discovery", () => {
+  test("multi-target execution falls back to per-repo package.json discovery", async () => {
     const frontend = join(tmp, "frontend");
     const backend = join(tmp, "backend");
     mkdirSync(frontend, { recursive: true });
@@ -907,7 +935,7 @@ test("gate execution uses cwd for spawnSync", () => {
     writeFileSync(join(frontend, "package.json"), JSON.stringify({ scripts: { test: "echo front-ok" } }), "utf-8");
     writeFileSync(join(backend, "package.json"), JSON.stringify({ scripts: { test: "echo back-ok" } }), "utf-8");
 
-    const result = runVerificationGateForTargets({
+    const result = await runVerificationGateForTargets({
       targets: [
         { id: "frontend", cwd: frontend },
         { id: "backend", cwd: backend },
@@ -918,6 +946,238 @@ test("gate execution uses cwd for spawnSync", () => {
     assert.equal(result.checks[0].command, "[frontend] npm test");
     assert.equal(result.checks[1].command, "[backend] npm test");
     assert.equal(result.discoverySource, "package-json");
+  });
+
+  test("emits check-start then check-complete per command in order", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["echo a", "echo b"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.deepEqual(
+      events.map((event) => [event.type, event.index, event.total]),
+      [
+        ["check-start", 0, 2],
+        ["check-complete", 0, 2],
+        ["check-start", 1, 2],
+        ["check-complete", 1, 2],
+      ],
+    );
+    const [start0, complete0, start1, complete1] = events;
+    assert.equal(start0.type === "check-start" && start0.command, "echo a");
+    assert.equal(start1.type === "check-start" && start1.command, "echo b");
+    assert.ok(complete0.type === "check-complete" && complete0.check.exitCode === 0);
+    assert.ok(complete1.type === "check-complete" && complete1.check.exitCode === 0);
+    assert.equal(complete0.type === "check-complete" && complete0.check, result.checks[0]);
+    assert.equal(complete1.type === "check-complete" && complete1.check, result.checks[1]);
+  });
+
+  test("emits check-complete for a failing check and continues to the next", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["exit 3", "echo after"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.equal(result.passed, false);
+    assert.deepEqual(
+      events.map((event) => `${event.type}:${event.index}`),
+      ["check-start:0", "check-complete:0", "check-start:1", "check-complete:1"],
+    );
+    const failed = events[1];
+    assert.ok(failed.type === "check-complete" && failed.check.exitCode === 3);
+  });
+
+  test("emits no events when no commands are discovered", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.equal(result.checks.length, 0);
+    assert.deepEqual(events, []);
+  });
+
+  test("forwards events with targetId for multi-target runs", async () => {
+    const frontend = join(tmp, "frontend");
+    const backend = join(tmp, "backend");
+    mkdirSync(frontend, { recursive: true });
+    mkdirSync(backend, { recursive: true });
+    const events: VerificationGateEvent[] = [];
+
+    await runVerificationGateForTargets({
+      targets: [
+        { id: "frontend", cwd: frontend },
+        { id: "backend", cwd: backend },
+      ],
+      preferenceCommands: ["echo hi"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.deepEqual(
+      events.map((event) => [event.type, event.targetId, event.index, event.total]),
+      [
+        ["check-start", "frontend", 0, 1],
+        ["check-complete", "frontend", 0, 1],
+        ["check-start", "backend", 0, 1],
+        ["check-complete", "backend", 0, 1],
+      ],
+    );
+    const start = events[0];
+    assert.equal(start.type === "check-start" && start.command, "echo hi");
+    const complete = events[1];
+    assert.equal(complete.type === "check-complete" && complete.check.command, "echo hi");
+  });
+
+  test("an onEvent handler that throws does not change the result", async () => {
+    _resetLogs();
+    let handlerCalls = 0;
+    let result: Awaited<ReturnType<typeof runVerificationGate>>;
+    let logged: ReturnType<typeof drainLogs>;
+    try {
+      result = await runVerificationGate({
+        cwd: tmp,
+        preferenceCommands: ["echo a", "echo b"],
+        onEvent: () => {
+          handlerCalls++;
+          throw new Error("boom");
+        },
+      });
+    } finally {
+      logged = drainLogs();
+    }
+
+    assert.equal(result.passed, true);
+    assert.equal(result.checks.length, 2);
+    assert.equal(handlerCalls, 4);
+    assert.ok(
+      logged.some(
+        (entry) =>
+          entry.severity === "warn" &&
+          entry.message.includes("verification-gate: onEvent handler threw: boom"),
+      ),
+    );
+  });
+
+  test("an aborted signal kills the running check and starts no further commands", async () => {
+    const controller = new AbortController();
+    const events: VerificationGateEvent[] = [];
+    const startedAt = Date.now();
+    const result = await withRtkDisabled(() => runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["sleep 5", "echo never"],
+      signal: controller.signal,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "check-start" && event.index === 0) setTimeout(() => controller.abort(), 100);
+      },
+    }));
+
+    assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
+    assert.equal(result.checks.length, 1);
+    assert.equal(result.passed, false);
+    assert.deepEqual(
+      events.filter((event) => event.type === "check-start").map((event) => event.index),
+      [0],
+    );
+  });
+
+  test("multi-target runs forward the abort signal and tag events with the target", async () => {
+    const frontend = join(tmp, "frontend");
+    const backend = join(tmp, "backend");
+    mkdirSync(frontend, { recursive: true });
+    mkdirSync(backend, { recursive: true });
+    const controller = new AbortController();
+    const events: VerificationGateEvent[] = [];
+    const startedAt = Date.now();
+
+    const result = await withRtkDisabled(() => runVerificationGateForTargets({
+      targets: [
+        { id: "frontend", cwd: frontend },
+        { id: "backend", cwd: backend },
+      ],
+      preferenceCommands: ["sleep 5"],
+      signal: controller.signal,
+      onEvent: (event) => {
+        events.push(event);
+        if (event.type === "check-start") setTimeout(() => controller.abort(), 100);
+      },
+    }));
+
+    assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
+    assert.equal(result.passed, false);
+    assert.deepEqual(result.checks.map((check) => check.command), ["[frontend] sleep 5"]);
+    assert.deepEqual(
+      events.map((event) => [event.type, event.targetId]),
+      [["check-start", "frontend"], ["check-complete", "frontend"]],
+    );
+  });
+
+  test("the exit cleanup kills a running check, and a settled check leaves nothing to kill", async () => {
+    let started!: () => void;
+    const checkStarted = new Promise<void>((resolve) => { started = resolve; });
+    const startedAt = Date.now();
+    const pending = withRtkDisabled(() => runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["sleep 30"],
+      onEvent: (event) => { if (event.type === "check-start") started(); },
+    }));
+    await checkStarted;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    assert.equal(_killLiveVerificationChildrenForTest(), 1);
+    const result = await pending;
+    assert.ok(Date.now() - startedAt < 5000, `killed check took ${Date.now() - startedAt}ms to settle`);
+    assert.notEqual(result.checks[0]?.exitCode, 0);
+    assert.equal(_killLiveVerificationChildrenForTest(), 0);
+
+    await runVerificationGate({ cwd: tmp, preferenceCommands: ["echo ok"] });
+    assert.equal(_killLiveVerificationChildrenForTest(), 0);
+  });
+
+  test("process exit during a check kills the child and removes its temp output dir", { skip: process.platform === "win32" }, async () => {
+    const thisDir = dirname(fileURLToPath(import.meta.url));
+    const gatePath = join(thisDir, "..", "verification-gate.ts");
+    const resolverPath = join(thisDir, "resolve-ts.mjs");
+    const childTmp = join(tmp, "child-tmp");
+    mkdirSync(childTmp, { recursive: true });
+    const pidFile = join(tmp, "check.pid");
+    const script = [
+      `import { runVerificationGate } from ${JSON.stringify(pathToFileURL(gatePath).href)};`,
+      `await runVerificationGate({`,
+      `  cwd: ${JSON.stringify(tmp)},`,
+      `  preferenceCommands: [${JSON.stringify(`echo $$ > ${pidFile} && exec sleep 30`)}],`,
+      `  onEvent: (event) => { if (event.type === "check-start") setTimeout(() => process.exit(0), 300); },`,
+      `});`,
+    ].join("\n");
+    const child = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(resolverPath).href, "--experimental-strip-types", "--input-type=module", "-e", script],
+      { encoding: "utf-8", timeout: 20_000, env: { ...process.env, TMPDIR: childTmp, GSD_RTK_DISABLED: "1" } },
+    );
+    assert.equal(child.status, 0, child.stderr);
+
+    const checkPid = Number(readFileSync(pidFile, "utf-8").trim());
+    const isAlive = () => {
+      try {
+        process.kill(checkPid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const deadline = Date.now() + 2000;
+      while (isAlive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.equal(isAlive(), false, "the check child must not outlive its parent");
+      assert.deepEqual(readdirSync(childTmp).filter((name) => name.startsWith("gsd-verification-")), []);
+    } finally {
+      if (isAlive()) process.kill(checkPid, "SIGKILL");
+    }
   });
 });
 
@@ -1137,9 +1397,9 @@ test("validateVerificationCommand rejects logical OR fallback syntax", () => {
   }
 });
 
-test("runVerificationGate: timeout is failureClass timeout, not exit 127 (#1759)", () => {
+test("runVerificationGate: timeout is failureClass timeout, not exit 127 (#1759)", async () => {
   const dir = makeTempDir("gsd-verify-timeout");
-  const result = withRtkDisabled(() => runVerificationGate({
+  const result = await withRtkDisabled(() => runVerificationGate({
     cwd: dir,
     preferenceCommands: ["sleep 5"],
     commandTimeoutMs: 50,
@@ -1152,9 +1412,9 @@ test("runVerificationGate: timeout is failureClass timeout, not exit 127 (#1759)
   assert.match(result.checks[0]?.stderr ?? "", /verification_timeout_ms/);
 });
 
-test("runVerificationGate: missing binary is classified separately from timeout (#1759, #1943)", () => {
+test("runVerificationGate: missing binary is classified separately from timeout (#1759, #1943)", async () => {
   const dir = makeTempDir("gsd-verify-enoent");
-  const result = withRtkDisabled(() => runVerificationGate({
+  const result = await withRtkDisabled(() => runVerificationGate({
     cwd: dir,
     preferenceCommands: ["__gsd_missing_binary_1783__"],
   }));
@@ -1853,12 +2113,12 @@ describe("verification-gate: python normalization (#4416)", () => {
   beforeEach(() => { tmp = makeTempDir("vg-python"); });
   afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
-  test("python3 --version command succeeds on this host (gate uses normalized invocation)", () => {
+  test("python3 --version command succeeds on this host (gate uses normalized invocation)", async () => {
     // This test verifies that runVerificationGate can execute a python command
     // without hard-failing due to interpreter name mismatch. On hosts where
     // python3 is available it runs directly; on hosts where only python or py
-    // exists, normalizePythonCommand rewrites the token before spawnSync.
-    const result = runVerificationGate({
+    // exists, normalizePythonCommand rewrites the token before spawning.
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["python3 --version"],
     });
@@ -1867,8 +2127,8 @@ describe("verification-gate: python normalization (#4416)", () => {
     assert.ok(result.checks[0].durationMs >= 0);
   });
 
-  test("python --version command produces a VerificationResult (not a crash)", () => {
-    const result = runVerificationGate({
+  test("python --version command produces a VerificationResult (not a crash)", async () => {
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["python --version"],
     });
