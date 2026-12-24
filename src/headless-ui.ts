@@ -319,6 +319,9 @@ export function formatProgress(event: Record<string, unknown>, ctx: ProgressCont
       if (method === 'setStatus') {
         // Parse statusKey for phase transitions
         const statusKey = String(event.statusKey ?? '')
+        // The verification status line refreshes every second; headless has no
+        // live line to update, and the result arrives as a notify card.
+        if (statusKey === 'gsd-verify') return null
         const msg = String(event.message ?? '')
         if (!statusKey && !msg) return null  // suppress empty status lines
         // Show meaningful phase transitions

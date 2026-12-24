@@ -43,6 +43,7 @@ import {
   isCheckPassing,
 } from "./verification-gate.js";
 import type { VerificationTarget, TaskVerificationEvidence } from "./verification-gate.js";
+import { startVerificationStatus } from "./verification-status.js";
 import { writeVerificationJSON, type PostExecutionCheckJSON, type EvidenceJSON } from "./verification-evidence.js";
 import { logWarning } from "./workflow-logger.js";
 import { runPostExecutionChecks, type PostExecutionResult } from "./post-execution-checks.js";
@@ -59,7 +60,7 @@ import type { SliceRow } from "./db-task-slice-rows.js";
 import { getSlice } from "./gsd-db.js";
 import { getLedger } from "./metrics.js";
 import { getUnitCostSpikeAction, resolveUnitCostSpikeMultiplier, splitUnitCostBaseline } from "./auto-budget.js";
-import { formatPostUnitStatusCard } from "./auto-status-message.js";
+import { formatPostUnitStatusCard, formatVerificationGateCard } from "./auto-status-message.js";
 import { detectWebApp } from "./web-app-uat.js";
 import {
   isTaskAttemptAwaitingVerification,
@@ -104,7 +105,7 @@ export interface VerificationContext {
   pi: ExtensionAPI;
   taskAuthority?: TaskVerificationAuthority;
   runPostExecutionChecks?: typeof runPostExecutionChecks;
-  runVerificationGate?: typeof runVerificationGate;
+  runVerificationGate?: (...args: Parameters<typeof runVerificationGate>) => VerificationGateResult | Promise<VerificationGateResult>;
 }
 
 export type VerificationResult = "continue" | "retry" | "pause" | "abort";
@@ -805,6 +806,12 @@ export async function runPostUnitVerification(
     return "continue";
   }
 
+  // /gsd pause and /gsd stop clear or replace the unit while the gate is awaited.
+  // A verdict, retry or failure route written after that would belong to no unit.
+  // "pause" makes finalize break the loop without pausing again.
+  const unit = s.currentUnit;
+  const unitWasCleared = () => s.currentUnit !== unit;
+
   // Capture the recoveryActionId of a terminal abort so the finalize break reason can
   // print it — it is the only key `gsd_task_recovery_resume` accepts (#1593). Reset per
   // verification pass so a stale id from an earlier unit can never be reported.
@@ -981,27 +988,43 @@ export async function runPostUnitVerification(
         discoverySource: "none",
         timestamp: Date.now(),
       };
-    } else if (verificationTargets.length <= 1) {
-      result = (vctx.runVerificationGate ?? runVerificationGate)({
-        cwd: verificationTargets[0]?.cwd ?? s.basePath,
-        preferenceCommands: prefs?.verification_commands ?? verificationTargets[0]?.preferenceCommands,
-        taskPlanVerify,
-        taskEvidence,
-        commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
-      });
     } else {
-      result = runVerificationGateForTargets({
-        targets: verificationTargets,
-        preferenceCommands: prefs?.verification_commands,
-        taskPlanVerify,
-        taskEvidence,
-        commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
-      });
+      const status = startVerificationStatus(ctx.ui);
+      const abortController = new AbortController();
+      s.verificationAbortController = abortController;
+      try {
+        if (verificationTargets.length <= 1) {
+          result = await (vctx.runVerificationGate ?? runVerificationGate)({
+            cwd: verificationTargets[0]?.cwd ?? s.basePath,
+            preferenceCommands: prefs?.verification_commands ?? verificationTargets[0]?.preferenceCommands,
+            taskPlanVerify,
+            taskEvidence,
+            commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
+            onEvent: status.onEvent,
+            signal: abortController.signal,
+          });
+        } else {
+          result = await runVerificationGateForTargets({
+            targets: verificationTargets,
+            preferenceCommands: prefs?.verification_commands,
+            taskPlanVerify,
+            taskEvidence,
+            commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
+            onEvent: status.onEvent,
+            signal: abortController.signal,
+          });
+        }
+      } finally {
+        if (s.verificationAbortController === abortController) s.verificationAbortController = null;
+        status.stop();
+      }
     }
+    if (unitWasCleared()) return "pause";
 
     // Capture runtime errors
     if (sourceBeforeResult.ok) {
       const runtimeErrors = await captureRuntimeErrors();
+      if (unitWasCleared()) return "pause";
       if (runtimeErrors.length > 0) {
         result.runtimeErrors = runtimeErrors;
         if (runtimeErrors.some((e) => e.blocking)) {
@@ -1084,13 +1107,12 @@ export async function runPostUnitVerification(
       const passCount = result.checks.filter(isCheckPassing).length;
       const total = result.checks.length;
       if (result.passed) {
-        ctx.ui.notify(formatPostUnitStatusCard("✓ Verification Gate", `${passCount}/${total} checks passed`));
+        ctx.ui.notify(formatVerificationGateCard(result, { timeoutMs: resolveVerificationTimeoutMs(prefs) }));
       } else if (unrunnableCheck) {
         ctx.ui.notify(formatPostUnitStatusCard("⚠ Verification Gate", verdict.failureContext), "warning");
       } else {
         const failures = result.checks.filter((c) => !isCheckPassing(c));
-        const failNames = failures.map((f) => f.command).join(", ");
-        ctx.ui.notify(formatPostUnitStatusCard("✕ Verification Gate", `FAILED — ${failNames}`));
+        ctx.ui.notify(formatVerificationGateCard(result, { timeoutMs: resolveVerificationTimeoutMs(prefs) }));
         process.stderr.write(
           `verification-gate: ${total - passCount}/${total} checks failed\n`,
         );
@@ -1496,6 +1518,10 @@ export async function runPostUnitVerification(
     throw new Error("Failed host verification is missing its durable recovery action");
   } catch (err) {
     const message = (err as Error).message;
+    if (unitWasCleared()) {
+      logWarning("engine", `verification-gate result discarded after the unit was cleared: ${message}`);
+      return "pause";
+    }
     logWarning("engine", `verification-gate error: ${message}`);
     ctx.ui.notify(
       `Verification gate errored before producing an authoritative verdict: ${message}`,

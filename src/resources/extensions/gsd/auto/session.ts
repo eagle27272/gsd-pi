@@ -163,6 +163,8 @@ export class AutoSession {
   currentUnitRouting: UnitRouting | null = null;
   currentMilestoneId: string | null = null;
   readonly sourceObservations = new SourceObservationStore();
+  /** Set only while the post-unit verification gate runs, so pause/stop can kill its check. */
+  verificationAbortController: AbortController | null = null;
 
   /** Live tool-surface snapshot for dashboard / runtime telemetry while auto is active. */
   toolSurfaceSnapshot: ToolSurfaceSnapshot | null = null;
@@ -332,6 +334,7 @@ export class AutoSession {
   }
 
   clearCurrentUnit(): void {
+    this.verificationAbortController?.abort();
     this.currentUnit = null;
     this.sourceObservations.clear();
   }
@@ -394,6 +397,7 @@ export class AutoSession {
 
     // Unit
     this.clearCurrentUnit();
+    this.verificationAbortController = null;
     this.unitExecutionInFlight = false;
     this.toolSurfaceSnapshot = null;
     this.currentTraceId = null;

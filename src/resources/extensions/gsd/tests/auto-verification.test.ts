@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import {
 	_resolveVerificationTimeoutMsForTest,
 	_routeHostTechnicalFailureForTest,
 	runPostUnitVerification,
 } from "../auto-verification.ts";
+import { AutoSession } from "../auto/session.ts";
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "../constants.ts";
+import { runVerificationGate } from "../verification-gate.ts";
 import { describeHostVerificationRationale } from "../verification-verdict.ts";
 import { cleanup, makeTempRepo } from "./test-utils.ts";
 
@@ -399,4 +402,276 @@ test("identical gate failures count 1/2, then 2/2, then exhaust into a durable a
 	assert.equal(session.lastTaskRecoveryAbortId, "ra-3");
 	assert.equal(session.verificationRetryCount.size, 0, "abort clears the per-unit retry counter");
 	assert.equal(paused, false, "the gate defers the pause to the finalize abort path");
+});
+
+function createGateStatusHarness(ui: Record<string, unknown>, runVerificationGate: unknown) {
+	const session = {
+		basePath: process.cwd(),
+		canonicalProjectRoot: process.cwd(),
+		currentUnit: { type: "execute-task", id: "M001/S01/T01" },
+		lastTaskRecoveryAbortId: null,
+		pendingVerificationRetry: null,
+		verificationRetryCount: new Map<string, number>(),
+		verificationRetryFailureHashes: new Map<string, string>(),
+	};
+	return runPostUnitVerification({
+		s: session,
+		ctx: { ui },
+		pi: {},
+		taskAuthority: {
+			readLatestTaskAttempt: () => ({
+				attemptId: "attempt-1",
+				resultId: "result-1",
+				state: "settled",
+				outcome: "succeeded",
+				nextStage: "verify",
+			}),
+			readTaskTechnicalVerdict: () => null,
+			recordTaskTechnicalVerdict: () => ({ verdictId: "verdict-1", evidenceId: "evidence-1" }),
+			invalidateTaskTechnicalPass: () => {
+				throw new Error("must not invalidate");
+			},
+			routeTaskFailure: () => ({ action: "abort", status: "applied", resumeAuthorized: false, recoveryActionId: "ra-1" }),
+		},
+		runVerificationGate,
+	} as never, async () => {});
+}
+
+const passingGateResult = {
+	passed: true,
+	checks: [{ command: "pnpm test", exitCode: 0, stdout: "", stderr: "", durationMs: 10 }],
+	discoverySource: "task-plan",
+	timestamp: Date.now(),
+};
+
+test("the gate sets the gsd-verify status while a check runs and clears it afterwards", async () => {
+	const statusCalls: Array<[string, string | undefined]> = [];
+	const ui = {
+		notify() {},
+		setStatus: (key: string, text: string | undefined) => {
+			statusCalls.push([key, text]);
+		},
+	};
+	let statusDuringRun: [string, string | undefined] | undefined;
+	await createGateStatusHarness(ui, (options: { onEvent?: (event: unknown) => void }) => {
+		options.onEvent?.({ type: "check-start", index: 0, total: 1, command: "pnpm test" });
+		statusDuringRun = statusCalls.at(-1);
+		options.onEvent?.({ type: "check-complete", index: 0, total: 1, check: passingGateResult.checks[0] });
+		return passingGateResult;
+	});
+
+	assert.deepEqual(statusDuringRun, ["gsd-verify", "Verification 1/1 · pnpm test · 0s"]);
+	assert.deepEqual(statusCalls.at(-1), ["gsd-verify", undefined]);
+});
+
+test("the gsd-verify status is cleared when the gate throws", async () => {
+	const statusCalls: Array<[string, string | undefined]> = [];
+	const ui = {
+		notify() {},
+		setStatus: (key: string, text: string | undefined) => {
+			statusCalls.push([key, text]);
+		},
+	};
+	await createGateStatusHarness(ui, (options: { onEvent?: (event: unknown) => void }) => {
+		options.onEvent?.({ type: "check-start", index: 0, total: 1, command: "pnpm test" });
+		throw new Error("runner exploded");
+	});
+
+	assert.ok(statusCalls.some(([, text]) => text !== undefined), "status was set before the throw");
+	assert.deepEqual(statusCalls.at(-1), ["gsd-verify", undefined]);
+});
+
+test("the gate runs when ctx.ui has no setStatus", async () => {
+	let onEventSeen = false;
+	await createGateStatusHarness({ notify() {} }, (options: { onEvent?: (event: unknown) => void }) => {
+		onEventSeen = typeof options.onEvent === "function";
+		options.onEvent?.({ type: "check-start", index: 0, total: 1, command: "pnpm test" });
+		return passingGateResult;
+	});
+
+	assert.equal(onEventSeen, true);
+});
+
+test("a passing gate notifies a card listing each command with its duration", async () => {
+	const notifications: Array<[string, string | undefined]> = [];
+	const ui = { notify: (message: string, severity?: string) => notifications.push([message, severity]) };
+	await createGateStatusHarness(ui, () => ({
+		passed: true,
+		checks: [
+			{ command: "pnpm test", exitCode: 0, stdout: "", stderr: "", durationMs: 4200 },
+			{ command: "pnpm lint", exitCode: 0, stdout: "", stderr: "", durationMs: 1500 },
+		],
+		discoverySource: "task-plan",
+		timestamp: Date.now(),
+	}));
+
+	const [message, severity] = notifications[0] ?? ["", undefined];
+	const plain = stripVTControlCharacters(message);
+	assert.equal(severity, undefined);
+	assert.match(plain, /✓ Verification Gate — 2\/2 checks passed/);
+	assert.match(plain, /✓ pnpm test {2}4\.2s/);
+	assert.match(plain, /✓ pnpm lint {2}1\.5s/);
+});
+
+test("a failing gate notifies a card containing the stderr tail", async () => {
+	const notifications: string[] = [];
+	const ui = { notify: (message: string) => notifications.push(message) };
+	await createGateStatusHarness(ui, () => ({
+		passed: false,
+		checks: [{
+			command: "pnpm test",
+			exitCode: 1,
+			stdout: "",
+			stderr: "Cannot find module './later-task-module'",
+			durationMs: 41_000,
+		}],
+		discoverySource: "task-plan",
+		timestamp: Date.now(),
+	}));
+
+	const plain = stripVTControlCharacters(notifications[0] ?? "");
+	assert.match(plain, /✕ Verification Gate — 1 of 1 failed/);
+	assert.match(plain, /✕ pnpm test {2}exit 1 · 41\.0s/);
+	assert.match(plain, /Cannot find module '\.\/later-task-module'/);
+});
+
+function recordingTaskAuthority() {
+	const calls = { recorded: 0, routed: 0 };
+	return {
+		calls,
+		taskAuthority: {
+			readLatestTaskAttempt: () => ({
+				attemptId: "attempt-1",
+				resultId: "result-1",
+				state: "settled",
+				outcome: "succeeded",
+				nextStage: "verify",
+			}),
+			readTaskTechnicalVerdict: () => null,
+			recordTaskTechnicalVerdict: () => {
+				calls.recorded++;
+				return { verdictId: "verdict-1", evidenceId: "evidence-1" };
+			},
+			invalidateTaskTechnicalPass: () => {
+				throw new Error("must not invalidate");
+			},
+			routeTaskFailure: () => {
+				calls.routed++;
+				return { action: "remediate", status: "applied", recoveryActionId: "ra-1" };
+			},
+		},
+	};
+}
+
+test("a unit cleared while the gate is awaited is discarded without a verdict, retry or error", async (t) => {
+	const basePath = makeTempRepo("gsd-gate-cleared-unit-");
+	t.after(() => cleanup(basePath));
+	const notifications: string[] = [];
+	const { calls, taskAuthority } = recordingTaskAuthority();
+	let paused = false;
+	const session = {
+		basePath,
+		canonicalProjectRoot: basePath,
+		currentUnit: { type: "execute-task", id: "M001/S01/T01" } as { type: string; id: string } | null,
+		lastTaskRecoveryAbortId: null,
+		pendingVerificationRetry: null,
+		verificationRetryCount: new Map<string, number>(),
+		verificationRetryFailureHashes: new Map<string, string>(),
+	};
+
+	const result = await runPostUnitVerification({
+		s: session,
+		ctx: { ui: { notify: (message: string) => notifications.push(message) } },
+		pi: {},
+		taskAuthority,
+		runVerificationGate: async () => {
+			session.currentUnit = null;
+			return passingGateResult;
+		},
+	} as never, async () => {
+		paused = true;
+	});
+
+	assert.equal(result, "pause");
+	assert.equal(calls.recorded, 0, "no verdict may be recorded for a cleared unit");
+	assert.equal(calls.routed, 0, "no failure may be routed for a cleared unit");
+	assert.equal(paused, false, "the pause or stop that cleared the unit already ran");
+	assert.deepEqual(notifications, []);
+	assert.equal(session.pendingVerificationRetry, null);
+	assert.equal(session.verificationRetryCount.size, 0);
+});
+
+test("clearing the current unit mid-check kills the check and clears the status line", async (t) => {
+	const basePath = makeTempRepo("gsd-gate-abort-");
+	t.after(() => cleanup(basePath));
+	const previousRtk = process.env.GSD_RTK_DISABLED;
+	process.env.GSD_RTK_DISABLED = "1";
+	t.after(() => {
+		if (previousRtk === undefined) delete process.env.GSD_RTK_DISABLED;
+		else process.env.GSD_RTK_DISABLED = previousRtk;
+	});
+	const s = new AutoSession();
+	s.basePath = basePath;
+	s.currentUnit = { type: "execute-task", id: "M001/S01/T01", startedAt: Date.now() };
+	const notifications: string[] = [];
+	const statusCalls: Array<[string, string | undefined]> = [];
+	const { calls, taskAuthority } = recordingTaskAuthority();
+	const startedAt = Date.now();
+
+	const result = await runPostUnitVerification({
+		s,
+		ctx: {
+			ui: {
+				notify: (message: string) => notifications.push(message),
+				setStatus: (key: string, text: string | undefined) => statusCalls.push([key, text]),
+			},
+		},
+		pi: {},
+		taskAuthority,
+		runVerificationGate: (options: Parameters<typeof runVerificationGate>[0]) => runVerificationGate({
+			...options,
+			preferenceCommands: ["sleep 5"],
+			taskPlanVerify: undefined,
+			onEvent: (event) => {
+				options.onEvent?.(event);
+				if (event.type === "check-start") setTimeout(() => s.clearCurrentUnit(), 100);
+			},
+		}),
+	} as never, async () => {});
+
+	assert.ok(Date.now() - startedAt < 2000, `pause during a check took ${Date.now() - startedAt}ms to settle`);
+	assert.equal(result, "pause");
+	assert.ok(statusCalls.some(([, text]) => text !== undefined), "status was set while the check ran");
+	assert.deepEqual(statusCalls.at(-1), ["gsd-verify", undefined]);
+	assert.equal(calls.recorded, 0);
+	assert.equal(calls.routed, 0);
+	assert.deepEqual(notifications, []);
+	assert.equal(s.verificationAbortController, null);
+});
+
+test("a completed gate run never leaves its signal live for a later clearCurrentUnit", async (t) => {
+	const basePath = makeTempRepo("gsd-gate-normal-path-");
+	t.after(() => cleanup(basePath));
+	const s = new AutoSession();
+	s.basePath = basePath;
+	s.currentUnit = { type: "execute-task", id: "M001/S01/T01", startedAt: Date.now() };
+	const { taskAuthority } = recordingTaskAuthority();
+	let gateSignal: AbortSignal | undefined;
+
+	await runPostUnitVerification({
+		s,
+		ctx: { ui: { notify() {}, setStatus() {} } },
+		pi: {},
+		taskAuthority,
+		runVerificationGate: (options: { signal?: AbortSignal }) => {
+			gateSignal = options.signal;
+			return passingGateResult;
+		},
+	} as never, async () => {});
+
+	assert.ok(gateSignal, "the gate receives an abort signal");
+	assert.equal(s.verificationAbortController, null);
+	s.clearCurrentUnit();
+	s.reset();
+	assert.equal(gateSignal.aborted, false);
 });

@@ -170,6 +170,30 @@ describe('formatProgress', () => {
       assert.ok(result.includes('M001'))
     })
 
+    it('suppresses the per-second gsd-verify status refresh', () => {
+      for (const statusText of ['Verification 1/1 · pnpm test · 0s', 'Verification 1/1 · pnpm test · 1s', undefined]) {
+        const result = formatProgressOutput({
+          type: 'extension_ui_request',
+          method: 'setStatus',
+          statusKey: 'gsd-verify',
+          statusText,
+        }, ctx(), false)
+        assert.equal(result, null)
+      }
+    })
+
+    it('still shows other status keys next to gsd-verify', () => {
+      const result = formatProgressOutput({
+        type: 'extension_ui_request',
+        method: 'setStatus',
+        statusKey: 'milestone:M001',
+        message: 'Hello World CLI',
+      }, ctx(), false)
+      assert.ok(result)
+      assert.ok(result.includes('Milestone'))
+      assert.ok(result.includes('M001'))
+    })
+
     it('suppresses setWidget (TUI-only)', () => {
       const result = formatProgress({
         type: 'extension_ui_request',
