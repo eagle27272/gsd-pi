@@ -71,7 +71,6 @@ if (firstArg === '--help' || firstArg === '-h') {
 }
 
 import { agentDir, appRoot } from './app-paths.js'
-import { applyRtkProcessEnv } from './rtk-shared.js'
 import { serializeBundledExtensionPaths } from './bundled-extension-paths.js'
 import { resolveBundledResourcesDirFromPackageRoot } from './bundled-resource-path.js'
 import { discoverExtensionEntryPaths } from './extension-discovery.js'
@@ -119,10 +118,6 @@ process.env.GSD_CODING_AGENT_DIR = agentDir
 // (e.g. auto.ts resume path) to import modules like resource-loader.js that live
 // in the package tree, not in the deployed ~/.gsd/agent/ tree.
 process.env.GSD_PKG_ROOT = gsdRoot
-
-// RTK environment — make ~/.gsd/agent/bin visible to all child-process paths,
-// not just the bash tool, and force-disable RTK telemetry for GSD-managed use.
-applyRtkProcessEnv(process.env)
 
 // NODE_PATH — make gsd's own node_modules available to extensions loaded via jiti.
 // Without this, extensions (e.g. browser-tools) can't resolve dependencies like

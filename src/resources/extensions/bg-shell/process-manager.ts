@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getShellConfig, sanitizeCommand, killProcessTree } from "@gsd/pi-coding-agent";
-import { rewriteCommandWithRtk } from "../shared/rtk.js";
 import type {
 	BgProcess,
 	BgProcessInfo,
@@ -131,7 +130,7 @@ export function startProcess(opts: StartOptions): BgProcess {
 	// Shell sessions default to the user's shell if no command specified
 	const command = processType === "shell" && !opts.command
 		? shell
-		: rewriteCommandWithRtk(opts.command);
+		: opts.command;
 	const proc = spawn(shell, [...shellArgs, sanitizeCommand(command)], {
 		cwd: opts.cwd,
 		stdio: ["pipe", "pipe", "pipe"],

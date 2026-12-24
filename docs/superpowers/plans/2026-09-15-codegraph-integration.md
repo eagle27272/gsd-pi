@@ -17,7 +17,7 @@
 - Exactly two tools ship: `codegraph_explore` and `codegraph_node`. No `impact`, no `affected`, no grep interception.
 - No git-worktree fallback. If the session's cwd has no `.codegraph/` at or above it, the gate fails and nothing registers.
 - Source modules import siblings with a `.js` extension (`./detect.js`); test files import with a `.ts` extension (`../detect.ts`). This mirrors `src/resources/extensions/herdr/` and is required by the `.ts`→`.js` rewrite in `scripts/compile-tests.mjs`.
-- Environment variables: `GSD_CODEGRAPH_DISABLED` (opt out) and `GSD_CODEGRAPH_PATH` (binary override), mirroring the `GSD_RTK_*` naming in `src/rtk-shared.ts`.
+- Environment variables: `GSD_CODEGRAPH_DISABLED` (opt out) and `GSD_CODEGRAPH_PATH` (binary override).
 
 ## Two facts verified against the real binary — do not re-derive them
 

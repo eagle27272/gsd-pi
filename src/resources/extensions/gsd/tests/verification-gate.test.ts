@@ -35,20 +35,6 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-async function withRtkDisabled<T>(callback: () => T | Promise<T>): Promise<T> {
-  const previous = process.env.GSD_RTK_DISABLED;
-  process.env.GSD_RTK_DISABLED = "1";
-  try {
-    return await callback();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.GSD_RTK_DISABLED;
-    } else {
-      process.env.GSD_RTK_DISABLED = previous;
-    }
-  }
-}
-
 // ─── Discovery Tests ─────────────────────────────────────────────────────────
 
 describe("verification-gate: discovery", () => {
@@ -626,20 +612,20 @@ describe("verification-gate: execution", () => {
     writeFileSync(join(tmp, "nested-quote-probe.txt"), "ready\n");
     const command = String.raw`node -e "const fs=require('node:fs'); if (!fs.readFileSync(\"nested-quote-probe.txt\", 'utf8').includes(\"ready\")) process.exit(2)"`;
 
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: [command],
-    }));
+    });
 
     assert.equal(result.passed, true, result.checks[0]?.stderr);
     assert.equal(result.checks[0]?.exitCode, 0);
   });
 
   test("shell parser failures are tagged as execution faults (#1939)", async () => {
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: [`node -e '\"const'`],
-    }));
+    });
 
     assert.equal(result.passed, false);
     assert.equal(result.checks[0]?.exitCode, 1);
@@ -718,10 +704,10 @@ describe("verification-gate: execution", () => {
   test("grep -c zero-match failure includes absence-check warning", async () => {
     writeFileSync(join(tmp, "sample.txt"), "present\n");
 
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["grep -c missing sample.txt"],
-    }));
+    });
 
     assert.equal(result.passed, false);
     assert.equal(result.checks.length, 1);
@@ -735,10 +721,10 @@ describe("verification-gate: execution", () => {
   test("grep -c matching count does not warn", async () => {
     writeFileSync(join(tmp, "sample.txt"), "present\n");
 
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["grep -c present sample.txt"],
-    }));
+    });
 
     assert.equal(result.passed, true);
     assert.equal(result.checks.length, 1);
@@ -757,10 +743,10 @@ describe("verification-gate: execution", () => {
   });
 
   test("command not found → inconclusive infrastructure failure", async () => {
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["__nonexistent_command_xyz_42__"],
-    }));
+    });
     assert.equal(result.passed, false);
     assert.equal(result.checks.length, 1);
     assert.notEqual(result.checks[0].exitCode, 0);
@@ -773,10 +759,10 @@ describe("verification-gate: execution", () => {
       join(tmp, "windows-command-not-found.cjs"),
       `process.stderr.write("'grep' is not recognized as an internal or external command"); process.exit(1);\n`,
     );
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["node windows-command-not-found.cjs"],
-    }));
+    });
 
     assert.equal(result.passed, false);
     assert.equal(result.checks[0]?.exitCode, 1);
@@ -831,10 +817,10 @@ describe("verification-gate: execution", () => {
     let ticks = 0;
     const timer = setInterval(() => { ticks++; }, 20);
     try {
-      const pending = await withRtkDisabled(() => runVerificationGate({
+      const pending = await runVerificationGate({
         cwd: tmp,
         preferenceCommands: ["sleep 0.4"],
-      }));
+      });
       const result = await pending;
       assert.equal(result.passed, true);
     } finally {
@@ -882,10 +868,10 @@ describe("verification-gate: execution", () => {
       "process.exitCode = 1;",
     ].join("\n"));
 
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: [`${JSON.stringify(process.execPath)} ${JSON.stringify(scriptPath)}`],
-    }));
+    });
 
     assert.equal(result.passed, false);
     assert.equal(result.checks[0].exitCode, 1);
@@ -1067,7 +1053,7 @@ test("gate execution uses the given cwd", async () => {
     const controller = new AbortController();
     const events: VerificationGateEvent[] = [];
     const startedAt = Date.now();
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["sleep 5", "echo never"],
       signal: controller.signal,
@@ -1075,7 +1061,7 @@ test("gate execution uses the given cwd", async () => {
         events.push(event);
         if (event.type === "check-start" && event.index === 0) setTimeout(() => controller.abort(), 100);
       },
-    }));
+    });
 
     assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
     assert.equal(result.checks.length, 1);
@@ -1095,7 +1081,7 @@ test("gate execution uses the given cwd", async () => {
     const events: VerificationGateEvent[] = [];
     const startedAt = Date.now();
 
-    const result = await withRtkDisabled(() => runVerificationGateForTargets({
+    const result = await runVerificationGateForTargets({
       targets: [
         { id: "frontend", cwd: frontend },
         { id: "backend", cwd: backend },
@@ -1106,7 +1092,7 @@ test("gate execution uses the given cwd", async () => {
         events.push(event);
         if (event.type === "check-start") setTimeout(() => controller.abort(), 100);
       },
-    }));
+    });
 
     assert.ok(Date.now() - startedAt < 2000, `aborted run took ${Date.now() - startedAt}ms`);
     assert.equal(result.passed, false);
@@ -1121,11 +1107,11 @@ test("gate execution uses the given cwd", async () => {
     let started!: () => void;
     const checkStarted = new Promise<void>((resolve) => { started = resolve; });
     const startedAt = Date.now();
-    const pending = withRtkDisabled(() => runVerificationGate({
+    const pending = runVerificationGate({
       cwd: tmp,
       preferenceCommands: ["sleep 30"],
       onEvent: (event) => { if (event.type === "check-start") started(); },
-    }));
+    });
     await checkStarted;
     await new Promise((resolve) => setTimeout(resolve, 100));
 
@@ -1157,7 +1143,7 @@ test("gate execution uses the given cwd", async () => {
     const child = spawnSync(
       process.execPath,
       ["--import", pathToFileURL(resolverPath).href, "--experimental-strip-types", "--input-type=module", "-e", script],
-      { encoding: "utf-8", timeout: 20_000, env: { ...process.env, TMPDIR: childTmp, GSD_RTK_DISABLED: "1" } },
+      { encoding: "utf-8", timeout: 20_000, env: { ...process.env, TMPDIR: childTmp } },
     );
     assert.equal(child.status, 0, child.stderr);
 
@@ -1399,11 +1385,11 @@ test("validateVerificationCommand rejects logical OR fallback syntax", () => {
 
 test("runVerificationGate: timeout is failureClass timeout, not exit 127 (#1759)", async () => {
   const dir = makeTempDir("gsd-verify-timeout");
-  const result = await withRtkDisabled(() => runVerificationGate({
+  const result = await runVerificationGate({
     cwd: dir,
     preferenceCommands: ["sleep 5"],
     commandTimeoutMs: 50,
-  }));
+  });
   assert.equal(result.passed, false);
   assert.equal(result.checks.length, 1);
   assert.notEqual(result.checks[0]?.exitCode, 127);
@@ -1414,10 +1400,10 @@ test("runVerificationGate: timeout is failureClass timeout, not exit 127 (#1759)
 
 test("runVerificationGate: missing binary is classified separately from timeout (#1759, #1943)", async () => {
   const dir = makeTempDir("gsd-verify-enoent");
-  const result = await withRtkDisabled(() => runVerificationGate({
+  const result = await runVerificationGate({
     cwd: dir,
     preferenceCommands: ["__gsd_missing_binary_1783__"],
-  }));
+  });
   assert.equal(result.passed, false);
   assert.notEqual(result.checks[0]?.exitCode, 0);
   assert.equal(result.checks[0]?.failureClass, "command-not-found");
@@ -1578,13 +1564,13 @@ test("formatFailureContext: formats a single failure with command, exit code, st
   assert.ok(output.includes("```stderr"), "should have stderr code block");
 });
 
-test("formatFailureContext: names the rewritten command so a corrupted rewrite is not read as a project failure", () => {
+test("formatFailureContext: names the normalized command so a bad rewrite is not read as a project failure", () => {
   const result: import("../types.ts").VerificationResult = {
     passed: false,
     checks: [
       {
-        command: "golangci-lint run",
-        rewrittenCommand: "rtk golangci-lint run",
+        command: "python -m pytest",
+        rewrittenCommand: "python3 -m pytest",
         exitCode: 7,
         stdout: "",
         stderr: "stat /repo/run: directory not found",
@@ -1598,8 +1584,8 @@ test("formatFailureContext: names the rewritten command so a corrupted rewrite i
 
   const output = formatFailureContext(result);
 
-  assert.match(output, /actually ran: `rtk golangci-lint run`/);
-  // a command RTK left alone must not gain a misleading "actually ran" line
+  assert.match(output, /actually ran: `python3 -m pytest`/);
+  // a command left unchanged must not gain a misleading "actually ran" line
   assert.equal(output.match(/actually ran/g)?.length, 1);
 });
 

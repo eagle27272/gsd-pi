@@ -36,7 +36,7 @@ is_web_file() {
 
 is_portability_file() {
   case "$1" in
-    native/*|packages/native/*|packages/pi-tui/native/*|src/loader*|src/native*|src/rtk*|src/tests/windows-*|src/tests/integration/web-mode-windows-hide.test.ts|src/resources/extensions/gsd/validate-directory*|src/resources/extensions/gsd/tests/validate-directory.test.ts|src/resources/extensions/gsd/auto-worktree*|src/resources/extensions/gsd/workflow-mcp*|pnpm-lock.yaml|tsconfig*.json) return 0 ;;
+    native/*|packages/native/*|packages/pi-tui/native/*|src/loader*|src/native*|src/tests/windows-*|src/tests/integration/web-mode-windows-hide.test.ts|src/resources/extensions/gsd/validate-directory*|src/resources/extensions/gsd/tests/validate-directory.test.ts|src/resources/extensions/gsd/auto-worktree*|src/resources/extensions/gsd/workflow-mcp*|pnpm-lock.yaml|tsconfig*.json) return 0 ;;
     packages/*/tsconfig.json) return 0 ;;
     *) return 1 ;;
   esac
@@ -44,7 +44,7 @@ is_portability_file() {
 
 is_windows_e2e_file() {
   case "$1" in
-    tests/e2e/*|src/loader*|src/rtk*|src/native*|src/resources/extensions/gsd/gsd-db*|src/resources/extensions/gsd/extension-host*|src/resources/extensions/gsd/auto-worktree*|src/resources/extensions/gsd/workflow-mcp*|packages/native/*|native/*|pnpm-lock.yaml|tsconfig*.json) return 0 ;;
+    tests/e2e/*|src/loader*|src/native*|src/resources/extensions/gsd/gsd-db*|src/resources/extensions/gsd/extension-host*|src/resources/extensions/gsd/auto-worktree*|src/resources/extensions/gsd/workflow-mcp*|packages/native/*|native/*|pnpm-lock.yaml|tsconfig*.json) return 0 ;;
     packages/*/tsconfig.json) return 0 ;;
     *) return 1 ;;
   esac

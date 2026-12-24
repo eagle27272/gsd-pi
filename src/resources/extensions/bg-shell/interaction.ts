@@ -4,7 +4,6 @@
 
 import { randomUUID } from "node:crypto";
 import type { BgProcess } from "./types.js";
-import { rewriteCommandWithRtk } from "../shared/rtk.js";
 import { outputCursor, outputSince } from "./output-cursor.js";
 
 // ── Query Shell Environment ────────────────────────────────────────────────
@@ -130,10 +129,9 @@ export async function runOnSession(
 	const startCursor = outputCursor(bg);
 
 	// Write the sentinel-wrapped command to stdin
-	const rewrittenCommand = rewriteCommandWithRtk(command);
 	const wrappedCommand = [
 		`echo ${startMarker}`,
-		rewrittenCommand,
+		command,
 		`${exitVar}=$?`,
 		`echo ${endMarker} $${exitVar}`,
 	].join("\n");
