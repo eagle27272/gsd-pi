@@ -43,6 +43,7 @@ import {
   isCheckPassing,
 } from "./verification-gate.js";
 import type { VerificationTarget, TaskVerificationEvidence } from "./verification-gate.js";
+import { startVerificationStatus } from "./verification-status.js";
 import { writeVerificationJSON, type PostExecutionCheckJSON, type EvidenceJSON } from "./verification-evidence.js";
 import { logWarning } from "./workflow-logger.js";
 import { runPostExecutionChecks, type PostExecutionResult } from "./post-execution-checks.js";
@@ -981,22 +982,31 @@ export async function runPostUnitVerification(
         discoverySource: "none",
         timestamp: Date.now(),
       };
-    } else if (verificationTargets.length <= 1) {
-      result = await (vctx.runVerificationGate ?? runVerificationGate)({
-        cwd: verificationTargets[0]?.cwd ?? s.basePath,
-        preferenceCommands: prefs?.verification_commands ?? verificationTargets[0]?.preferenceCommands,
-        taskPlanVerify,
-        taskEvidence,
-        commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
-      });
     } else {
-      result = await runVerificationGateForTargets({
-        targets: verificationTargets,
-        preferenceCommands: prefs?.verification_commands,
-        taskPlanVerify,
-        taskEvidence,
-        commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
-      });
+      const status = startVerificationStatus(ctx.ui);
+      try {
+        if (verificationTargets.length <= 1) {
+          result = await (vctx.runVerificationGate ?? runVerificationGate)({
+            cwd: verificationTargets[0]?.cwd ?? s.basePath,
+            preferenceCommands: prefs?.verification_commands ?? verificationTargets[0]?.preferenceCommands,
+            taskPlanVerify,
+            taskEvidence,
+            commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
+            onEvent: status.onEvent,
+          });
+        } else {
+          result = await runVerificationGateForTargets({
+            targets: verificationTargets,
+            preferenceCommands: prefs?.verification_commands,
+            taskPlanVerify,
+            taskEvidence,
+            commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
+            onEvent: status.onEvent,
+          });
+        }
+      } finally {
+        status.stop();
+      }
     }
 
     // Capture runtime errors
