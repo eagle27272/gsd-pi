@@ -22,7 +22,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines } from "../verification-gate.ts";
+import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines, type VerificationGateEvent } from "../verification-gate.ts";
 import { validatePreferences } from "../preferences.ts";
 
 function makeTempDir(prefix: string): string {
@@ -945,6 +945,121 @@ test("gate execution uses the given cwd", async () => {
     assert.equal(result.checks[0].command, "[frontend] npm test");
     assert.equal(result.checks[1].command, "[backend] npm test");
     assert.equal(result.discoverySource, "package-json");
+  });
+
+  test("emits check-start then check-complete per command in order", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["echo a", "echo b"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.deepEqual(
+      events.map((event) => [event.type, event.index, event.total]),
+      [
+        ["check-start", 0, 2],
+        ["check-complete", 0, 2],
+        ["check-start", 1, 2],
+        ["check-complete", 1, 2],
+      ],
+    );
+    const [start0, complete0, start1, complete1] = events;
+    assert.equal(start0.type === "check-start" && start0.command, "echo a");
+    assert.equal(start1.type === "check-start" && start1.command, "echo b");
+    assert.ok(complete0.type === "check-complete" && complete0.check.exitCode === 0);
+    assert.ok(complete1.type === "check-complete" && complete1.check.exitCode === 0);
+    assert.equal(complete0.type === "check-complete" && complete0.check, result.checks[0]);
+    assert.equal(complete1.type === "check-complete" && complete1.check, result.checks[1]);
+  });
+
+  test("emits check-complete for a failing check and continues to the next", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      preferenceCommands: ["exit 3", "echo after"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.equal(result.passed, false);
+    assert.deepEqual(
+      events.map((event) => `${event.type}:${event.index}`),
+      ["check-start:0", "check-complete:0", "check-start:1", "check-complete:1"],
+    );
+    const failed = events[1];
+    assert.ok(failed.type === "check-complete" && failed.check.exitCode === 3);
+  });
+
+  test("emits no events when no commands are discovered", async () => {
+    const events: VerificationGateEvent[] = [];
+    const result = await runVerificationGate({
+      cwd: tmp,
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.equal(result.checks.length, 0);
+    assert.deepEqual(events, []);
+  });
+
+  test("forwards events with targetId for multi-target runs", async () => {
+    const frontend = join(tmp, "frontend");
+    const backend = join(tmp, "backend");
+    mkdirSync(frontend, { recursive: true });
+    mkdirSync(backend, { recursive: true });
+    const events: VerificationGateEvent[] = [];
+
+    await runVerificationGateForTargets({
+      targets: [
+        { id: "frontend", cwd: frontend },
+        { id: "backend", cwd: backend },
+      ],
+      preferenceCommands: ["echo hi"],
+      onEvent: (event) => events.push(event),
+    });
+
+    assert.deepEqual(
+      events.map((event) => [event.type, event.targetId, event.index, event.total]),
+      [
+        ["check-start", "frontend", 0, 1],
+        ["check-complete", "frontend", 0, 1],
+        ["check-start", "backend", 0, 1],
+        ["check-complete", "backend", 0, 1],
+      ],
+    );
+    const start = events[0];
+    assert.equal(start.type === "check-start" && start.command, "echo hi");
+    const complete = events[1];
+    assert.equal(complete.type === "check-complete" && complete.check.command, "echo hi");
+  });
+
+  test("an onEvent handler that throws does not change the result", async () => {
+    const stderrWrites: string[] = [];
+    const realWrite = process.stderr.write;
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      stderrWrites.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    let handlerCalls = 0;
+    let result: Awaited<ReturnType<typeof runVerificationGate>>;
+    try {
+      result = await runVerificationGate({
+        cwd: tmp,
+        preferenceCommands: ["echo a", "echo b"],
+        onEvent: () => {
+          handlerCalls++;
+          throw new Error("boom");
+        },
+      });
+    } finally {
+      process.stderr.write = realWrite;
+    }
+
+    assert.equal(result.passed, true);
+    assert.equal(result.checks.length, 2);
+    assert.equal(handlerCalls, 4);
+    assert.ok(
+      stderrWrites.some((line) => line.includes("verification-gate: onEvent handler threw: boom")),
+    );
   });
 });
 

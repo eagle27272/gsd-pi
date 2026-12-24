@@ -801,7 +801,12 @@ export interface RunVerificationGateOptions {
   taskEvidence?: TaskVerificationEvidence[];
   /** Per-command timeout in ms. Defaults to 120 000 (2 minutes). */
   commandTimeoutMs?: number;
+  onEvent?: (event: VerificationGateEvent) => void;
 }
+
+export type VerificationGateEvent =
+  | { type: "check-start"; index: number; total: number; command: string; targetId?: string }
+  | { type: "check-complete"; index: number; total: number; check: VerificationCheck; targetId?: string };
 
 export interface VerificationTarget {
   id: string;
@@ -950,9 +955,20 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
   }
 
   const checks: VerificationCheck[] = [];
+  const total = commands.length;
+  const emit = (event: VerificationGateEvent) => {
+    if (!options.onEvent) return;
+    try {
+      options.onEvent(event);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`verification-gate: onEvent handler threw: ${message}\n`);
+    }
+  };
 
   for (const [commandIndex, command] of commands.entries()) {
     const expectedExitCode = expectedExitCodes?.[commandIndex] ?? 0;
+    emit({ type: "check-start", index: commandIndex, total, command });
     const start = Date.now();
     const rewrittenCommand = normalizeWindowsPackageManagerCommand(
       normalizePythonCommand(rewriteCommandWithRtk(command), options.cwd),
@@ -1033,7 +1049,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
 
     const warning = searchNoMatchWarning(command, exitCode, expectedExitCode);
 
-    checks.push({
+    const check: VerificationCheck = {
       command,
       ...(rewrittenCommand !== command ? { rewrittenCommand } : {}),
       exitCode,
@@ -1042,7 +1058,9 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
       stderr: truncate(appendStderrWarning(stderr, warning), MAX_OUTPUT_BYTES),
       durationMs,
       ...(failureClass ? { failureClass } : {}),
-    });
+    };
+    checks.push(check);
+    emit({ type: "check-complete", index: commandIndex, total, check });
   }
 
   return {
@@ -1060,6 +1078,7 @@ export async function runVerificationGateForTargets(options: {
   /** Structured task-specific evidence supplied at completion (#1591). */
   taskEvidence?: TaskVerificationEvidence[];
   commandTimeoutMs?: number;
+  onEvent?: (event: VerificationGateEvent) => void;
 }): Promise<VerificationResult> {
   const timestamp = Date.now();
   if (options.targets.length === 0) {
@@ -1082,6 +1101,9 @@ export async function runVerificationGateForTargets(options: {
       taskPlanVerify: options.taskPlanVerify,
       ...(options.taskEvidence ? { taskEvidence: options.taskEvidence } : {}),
       commandTimeoutMs: options.commandTimeoutMs,
+      ...(options.onEvent
+        ? { onEvent: (event: VerificationGateEvent) => options.onEvent?.({ ...event, targetId: target.id }) }
+        : {}),
     });
     passed = passed && result.passed;
     sources.push(result.discoverySource);
