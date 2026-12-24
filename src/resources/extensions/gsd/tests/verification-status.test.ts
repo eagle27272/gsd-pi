@@ -63,6 +63,17 @@ test("formatVerificationStatusLine leaves a command of exactly 60 characters unt
 	assert.equal(line.split(" · ")[1], command);
 });
 
+test("formatVerificationStatusLine strips control characters from the command", () => {
+	const line = formatVerificationStatusLine({ index: 0, total: 1, command: "pnpm \x1b[31mtest\x1b[0m\x07 --run" }, 0);
+	assert.equal(line, "Verification 1/1 · pnpm test --run · 0s");
+});
+
+test("formatVerificationStatusLine does not split a surrogate pair when truncating", () => {
+	const command = `${"a".repeat(58)}😀😀😀`;
+	const line = formatVerificationStatusLine({ index: 0, total: 1, command }, 0);
+	assert.equal(line.split(" · ")[1], `${"a".repeat(58)}😀…`);
+});
+
 test("check-start sets the status line and the interval refreshes the elapsed time", (t) => {
 	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
 	const { ui, calls } = recordingUi();
@@ -180,4 +191,29 @@ test("the refresh interval is unref'd so it cannot hold the process open", () =>
 		globalThis.setInterval = realSetInterval;
 		globalThis.clearInterval = realClearInterval;
 	}
+});
+
+test("a throwing setStatus is reported once and never escapes the interval or stop", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+	const stderrWrites: string[] = [];
+	const realWrite = process.stderr.write;
+	process.stderr.write = ((chunk: string | Uint8Array) => {
+		stderrWrites.push(String(chunk));
+		return true;
+	}) as typeof process.stderr.write;
+	try {
+		const status = startVerificationStatus({
+			setStatus: () => {
+				throw new Error("ui gone");
+			},
+		});
+		assert.doesNotThrow(() => {
+			status.onEvent({ type: "check-start", index: 0, total: 1, command: "pnpm test" });
+			t.mock.timers.tick(3000);
+			status.stop();
+		});
+	} finally {
+		process.stderr.write = realWrite;
+	}
+	assert.deepEqual(stderrWrites, ["verification-status: setStatus threw: ui gone\n"]);
 });

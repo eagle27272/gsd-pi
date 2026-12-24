@@ -1,6 +1,7 @@
 // Project/App: gsd-pi
 // File Purpose: Live status-line progress for the verification gate.
 
+import { singleLineText } from "./auto-status-message.js";
 import type { VerificationGateEvent } from "./verification-gate.js";
 
 const STATUS_KEY = "gsd-verify";
@@ -26,30 +27,38 @@ function formatElapsed(elapsedMs: number): string {
   return `${minutes}m${seconds}s`;
 }
 
-function singleLineCommand(command: string): string {
-  const collapsed = command.replace(/\s+/g, " ").trim();
-  if (collapsed.length <= MAX_COMMAND_CHARS) return collapsed;
-  return `${collapsed.slice(0, MAX_COMMAND_CHARS - 1)}…`;
-}
-
 export function formatVerificationStatusLine(state: CheckState, elapsedMs: number): string {
   const prefix = state.targetId ? `[${state.targetId}] ` : "";
-  return `${prefix}Verification ${state.index + 1}/${state.total} · ${singleLineCommand(state.command)} · ${formatElapsed(elapsedMs)}`;
+  return `${prefix}Verification ${state.index + 1}/${state.total} · ${singleLineText(state.command, MAX_COMMAND_CHARS)} · ${formatElapsed(elapsedMs)}`;
 }
 
 export function startVerificationStatus(ui: StatusUi | undefined): {
   onEvent: (event: VerificationGateEvent) => void;
   stop: () => void;
 } {
-  const setStatus = typeof ui?.setStatus === "function" ? ui.setStatus.bind(ui) : undefined;
-  if (!setStatus) return { onEvent: () => {}, stop: () => {} };
+  const uiSetStatus = typeof ui?.setStatus === "function" ? ui.setStatus.bind(ui) : undefined;
+  if (!uiSetStatus) return { onEvent: () => {}, stop: () => {} };
 
   let stopped = false;
+  let reportedThrow = false;
   let current: { state: CheckState; startedAt: number } | undefined;
+
+  // A throw inside the interval would be an uncaught exception that ends the
+  // process, and a throw from stop() would replace the gate result.
+  const setStatus = (text: string | undefined) => {
+    try {
+      uiSetStatus(STATUS_KEY, text);
+    } catch (error) {
+      if (reportedThrow) return;
+      reportedThrow = true;
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(`verification-status: setStatus threw: ${message}\n`);
+    }
+  };
 
   const render = () => {
     if (!current) return;
-    setStatus(STATUS_KEY, formatVerificationStatusLine(current.state, Date.now() - current.startedAt));
+    setStatus(formatVerificationStatusLine(current.state, Date.now() - current.startedAt));
   };
 
   const timer = setInterval(render, REFRESH_INTERVAL_MS);
@@ -68,7 +77,7 @@ export function startVerificationStatus(ui: StatusUi | undefined): {
       if (stopped) return;
       stopped = true;
       clearInterval(timer);
-      setStatus(STATUS_KEY, undefined);
+      setStatus(undefined);
     },
   };
 }

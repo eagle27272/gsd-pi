@@ -77,8 +77,8 @@ export function tailOutput(text: string, maxLines = 8, maxLineChars = 200): stri
   return lines.slice(-maxLines).map((line) => truncate(line, maxLineChars));
 }
 
-function singleLineText(text: string): string {
-  return truncate(stripControlChars(text.replace(/\s+/g, " ")).trim(), COMMAND_MAX_CHARS);
+export function singleLineText(text: string, maxChars = COMMAND_MAX_CHARS): string {
+  return truncate(stripControlChars(text.replace(/\s+/g, " ")).trim(), maxChars);
 }
 
 function formatSeconds(ms: number): string {
