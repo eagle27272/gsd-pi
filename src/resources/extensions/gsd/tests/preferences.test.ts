@@ -33,7 +33,7 @@ import {
 import { collectPreferenceDiagnostics, formatPreferenceDiagnostic } from "../preferences-diagnostics.ts";
 import { formatConfiguredModel, toPersistedModelId } from "../commands-prefs-wizard.ts";
 import { _resetLogs, peekLogs } from "../workflow-logger.ts";
-import type { GSDPreferences, GSDModelConfigV2, GSDPhaseModelConfig } from "../preferences.ts";
+import type { GSDModelConfigV2, GSDPhaseModelConfig } from "../preferences.ts";
 
 // ── Git preferences ──────────────────────────────────────────────────────────
 
@@ -1693,97 +1693,6 @@ test("malformed global preferences: loadEffectiveGSDPreferences returns null wit
   assert.equal(loaded, null, "effective preferences should be null when only global file is malformed");
 });
 
-// ── Experimental preferences ─────────────────────────────────────────────────
-
-test("experimental.rtk: true is accepted and stored", () => {
-  const result = validatePreferences({ experimental: { rtk: true } });
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.preferences.experimental?.rtk, true);
-});
-
-test("experimental.rtk: false is accepted and stored", () => {
-  const result = validatePreferences({ experimental: { rtk: false } });
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.preferences.experimental?.rtk, false);
-});
-
-test("experimental.rtk: non-boolean produces error", () => {
-  const result = validatePreferences({ experimental: { rtk: "yes" } } as unknown as GSDPreferences);
-  assert.ok(result.errors.some(e => e.includes("experimental.rtk")), `expected rtk error in: ${JSON.stringify(result.errors)}`);
-});
-
-test("experimental: non-object produces error", () => {
-  const result = validatePreferences({ experimental: true } as unknown as GSDPreferences);
-  assert.ok(result.errors.some(e => e.includes("experimental must be an object")));
-});
-
-test("experimental: unknown key produces warning", () => {
-  const result = validatePreferences({ experimental: { rtk: true, future_flag: true } } as unknown as GSDPreferences);
-  assert.ok(result.warnings.some(w => w.includes("future_flag")), `expected unknown-key warning in: ${JSON.stringify(result.warnings)}`);
-  assert.equal(result.preferences.experimental?.rtk, true);
-});
-
-test("experimental: omitting rtk defaults to undefined (opt-in)", () => {
-  const result = validatePreferences({ version: 1 });
-  assert.equal(result.preferences.experimental, undefined);
-});
-
-test("experimental.rtk parses correctly from preferences markdown", () => {
-  const content = "---\nversion: 1\nexperimental:\n  rtk: true\n---\n";
-  const prefs = parsePreferencesMarkdown(content);
-  assert.notEqual(prefs, null);
-  assert.equal(prefs!.experimental?.rtk, true);
-});
-
-test("loadEffectiveGSDPreferences preserves experimental prefs across global+project merge", () => {
-  const originalCwd = process.cwd();
-  const originalGsdHome = process.env.GSD_HOME;
-  const tempProject = mkdtempSync(join(tmpdir(), "gsd-prefs-project-"));
-  const tempGsdHome = mkdtempSync(join(tmpdir(), "gsd-prefs-home-"));
-
-  try {
-    mkdirSync(join(tempProject, ".gsd"), { recursive: true });
-
-    writeFileSync(
-      join(tempGsdHome, "preferences.md"),
-      [
-        "---",
-        "version: 1",
-        "experimental:",
-        "  rtk: true",
-        "---",
-      ].join("\n"),
-      "utf-8",
-    );
-
-    writeFileSync(
-      join(tempProject, ".gsd", "PREFERENCES.md"),
-      [
-        "---",
-        "version: 1",
-        "git:",
-        "  isolation: none",
-        "---",
-      ].join("\n"),
-      "utf-8",
-    );
-
-    process.env.GSD_HOME = tempGsdHome;
-    process.chdir(tempProject);
-
-    const loaded = loadEffectiveGSDPreferences();
-    assert.notEqual(loaded, null);
-    assert.equal(loaded!.preferences.experimental?.rtk, true);
-    assert.equal(loaded!.preferences.git?.isolation, "none");
-  } finally {
-    process.chdir(originalCwd);
-    if (originalGsdHome === undefined) delete process.env.GSD_HOME;
-    else process.env.GSD_HOME = originalGsdHome;
-    rmSync(tempProject, { recursive: true, force: true });
-    rmSync(tempGsdHome, { recursive: true, force: true });
-  }
-});
-
 test("loadEffectiveGSDPreferences exposes slice_parallel prefs to runtime callers", () => {
   const originalCwd = process.cwd();
   const originalGsdHome = process.env.GSD_HOME;
@@ -2067,14 +1976,6 @@ test("malformed uppercase runtime contract blocks a valid lowercase fallback", (
 
   assert.equal(loaded?.preferences.runtime?.contract?.path, "ops/dev");
   assert.equal(loaded?.projectRuntimeContract, "invalid");
-});
-
-test("experimental.rtk defaults to off in new project preferences", () => {
-  // No experimental key → feature is disabled
-  const content = "---\nversion: 1\n---\n";
-  const prefs = parsePreferencesMarkdown(content);
-  assert.notEqual(prefs, null);
-  assert.equal(prefs!.experimental?.rtk, undefined);
 });
 
 // ── Codebase Map Preferences ─────────────────────────────────────────────────

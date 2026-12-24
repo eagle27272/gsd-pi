@@ -39,7 +39,6 @@ import {
   clearAutoToolSurfaceSnapshot,
   recordAutoToolSurfaceSnapshot,
 } from "../auto-runtime-state.ts";
-import { formatRtkSavingsLabel } from "../../shared/rtk-session-stats.ts";
 import {
   createProgressStripUiMock,
   renderProgressStrip,
@@ -562,26 +561,6 @@ test("formatAutoElapsed returns empty string for negative autoStartTime", () => 
   assert.equal(formatAutoElapsed(NaN), "");
 });
 
-test("getAutoDashboardData returns RTK savings in the dashboard payload", () => {
-  autoSession.reset();
-  autoSession.active = true;
-  autoSession.basePath = makeTempDir("rtk-dashboard");
-  autoSession.cmdCtx = {
-    sessionManager: { getSessionId: () => "session-1" },
-  } as any;
-  try {
-    const data = getAutoDashboardData();
-    assert.equal(Object.hasOwn(data, "rtkSavings"), true);
-    assert.equal(
-      data.rtkSavings === null || typeof data.rtkSavings === "object",
-      true,
-    );
-  } finally {
-    cleanup(autoSession.basePath);
-    autoSession.reset();
-  }
-});
-
 test("getAutoDashboardData exposes typed tool-surface snapshots", () => {
   autoSession.reset();
   clearAutoToolSurfaceSnapshot();
@@ -603,23 +582,6 @@ test("getAutoDashboardData exposes typed tool-surface snapshots", () => {
 
   autoSession.reset();
   clearAutoToolSurfaceSnapshot();
-});
-
-test("RTK savings label formats the dashboard footer text", () => {
-  assert.equal(formatRtkSavingsLabel(null), null);
-  assert.equal(
-    formatRtkSavingsLabel({
-      commands: 2,
-      inputTokens: 10_000,
-      outputTokens: 1_000,
-      savedTokens: 2_500,
-      savingsPct: 25,
-      totalTimeMs: 100,
-      avgTimeMs: 50,
-      updatedAt: new Date(0).toISOString(),
-    }),
-    "rtk: 2.5k saved (25%)",
-  );
 });
 
 test("updateProgressWidget refreshes slice progress cache immediately", (t) => {

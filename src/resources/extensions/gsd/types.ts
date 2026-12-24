@@ -85,7 +85,7 @@ export interface TaskPlanFile {
 /** Result of a single verification command execution */
 export interface VerificationCheck {
   command: string; // e.g. "npm run lint"
-  /** What actually ran, recorded only when RTK rewriting changed `command`. */
+  /** What actually ran, recorded only when the command was normalized before execution. */
   rewrittenCommand?: string;
   exitCode: number;
   /** Exit code that counts as a pass. Omitted when it is the default, 0. */

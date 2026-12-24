@@ -30,9 +30,6 @@ import {
   parsePreferencesMarkdown,
 } from "./preferences.js";
 import { parseUnitId } from "./unit-id.js";
-import {
-  type RtkSessionSavings,
-} from "../shared/rtk-session-stats.js";
 import { logWarning } from "./workflow-logger.js";
 import { readUnitRuntimeRecord, type AutoUnitRuntimeRecord } from "./unit-runtime.js";
 import { describeMilestoneReadinessPhase } from "./milestone-readiness.js";
@@ -71,10 +68,6 @@ export interface AutoDashboardData {
   profileDowngraded?: boolean;
   /** Number of pending captures awaiting triage (0 if none or file missing) */
   pendingCaptureCount: number;
-  /** RTK token savings for the current session, or null when unavailable. */
-  rtkSavings?: RtkSessionSavings | null;
-  /** Whether RTK is enabled via experimental.rtk preference. False when not opted in. */
-  rtkEnabled?: boolean;
   /** Cross-process: another auto-mode session detected via auto.lock (PID, startedAt) */
   remoteSession?: { pid: number; startedAt: string; unitType: string; unitId: string };
   /** Last typed tool-surface snapshot for active auto-mode scoping/debugging. */

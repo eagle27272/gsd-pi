@@ -604,12 +604,6 @@ test("a unit cleared while the gate is awaited is discarded without a verdict, r
 test("clearing the current unit mid-check kills the check and clears the status line", async (t) => {
 	const basePath = makeTempRepo("gsd-gate-abort-");
 	t.after(() => cleanup(basePath));
-	const previousRtk = process.env.GSD_RTK_DISABLED;
-	process.env.GSD_RTK_DISABLED = "1";
-	t.after(() => {
-		if (previousRtk === undefined) delete process.env.GSD_RTK_DISABLED;
-		else process.env.GSD_RTK_DISABLED = previousRtk;
-	});
 	const s = new AutoSession();
 	s.basePath = basePath;
 	s.currentUnit = { type: "execute-task", id: "M001/S01/T01", startedAt: Date.now() };

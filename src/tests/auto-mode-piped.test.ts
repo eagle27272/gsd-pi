@@ -158,7 +158,6 @@ export async function load(url, context, nextLoad) {
     env: {
       ...process.env,
       GSD_HOME: join(tempDir, 'home'),
-      GSD_RTK_DISABLED: '1',
     },
     encoding: 'utf8',
     input: '',
@@ -204,7 +203,6 @@ export async function load(url, context, nextLoad) {
     env: {
       ...process.env,
       GSD_HOME: join(tempDir, 'quick-home'),
-      GSD_RTK_DISABLED: '1',
     },
     encoding: 'utf8',
     input: '',

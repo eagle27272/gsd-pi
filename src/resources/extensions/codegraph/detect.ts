@@ -8,10 +8,15 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { isTruthy } from "../shared/rtk-shared.js";
 
 export const CODEGRAPH_DISABLED_ENV = "GSD_CODEGRAPH_DISABLED";
 export const CODEGRAPH_PATH_ENV = "GSD_CODEGRAPH_PATH";
+
+function isTruthy(value: string | undefined): boolean {
+  if (!value) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes";
+}
 
 const BIN_NAME = "codegraph";
 const INDEX_DIR = ".codegraph";

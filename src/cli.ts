@@ -29,13 +29,11 @@ import {
 } from './cli-args.js'
 import { getProjectSessionsDir } from './project-sessions.js'
 import { markStartup, printStartupTimings } from './startup-timings.js'
-import { applyRtkProcessEnv, GSD_RTK_DISABLED_ENV, isTruthy } from './rtk-shared.js'
 import {
   listInstalledExtensions,
   registerPackageExtensions,
   unregisterPackageExtensions,
 } from './extension-registry.js'
-import type { EnsureRtkResult } from './rtk.js'
 import { registerInstalledExtensionPackage } from './extension-registry.js'
 
 type PiCodingAgentModule = typeof import('@gsd/pi-coding-agent')
@@ -213,55 +211,6 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
 const { installDetachedChildReaper } = await import('@gsd/pi-coding-agent/utils/shell.js')
 installDetachedChildReaper()
 
-// RTK bootstrap — runs once per process, memoized via a module-level promise
-// so concurrent callers await the same initialization.
-let rtkBootstrapPromise: Promise<void> | undefined
-async function doRtkBootstrap(): Promise<void> {
-  let rtkStatus: EnsureRtkResult | undefined
-  let rtkDisabled = isTruthy(process.env[GSD_RTK_DISABLED_ENV])
-
-  // RTK is opt-in via experimental.rtk preference. Default: disabled.
-  // Honor GSD_RTK_DISABLED if already explicitly set in the environment
-  // (env var takes precedence over preferences for manual override).
-  if (!rtkDisabled) {
-    const { loadEffectiveGSDPreferences } = await import('./resources/extensions/gsd/preferences.js')
-    const prefs = loadEffectiveGSDPreferences()
-    const rtkEnabled = prefs?.preferences.experimental?.rtk === true
-    if (!rtkEnabled) {
-      process.env[GSD_RTK_DISABLED_ENV] = '1'
-      rtkDisabled = true
-    }
-  }
-  markStartup('rtkPreferenceCheck')
-
-  if (rtkDisabled) {
-    applyRtkProcessEnv(process.env)
-    rtkStatus = {
-      enabled: false,
-      supported: true,
-      available: false,
-      source: 'disabled',
-      reason: `${GSD_RTK_DISABLED_ENV} is set`,
-    }
-  } else {
-    const { bootstrapRtk } = await import('./rtk.js')
-    rtkStatus = await bootstrapRtk()
-  }
-  markStartup('bootstrapRtk')
-  if (!rtkStatus.available && rtkStatus.supported && rtkStatus.enabled && rtkStatus.reason) {
-    process.stderr.write(`[gsd] Warning: RTK unavailable — continuing without shell-command compression (${rtkStatus.reason}).\n`)
-  } else if (rtkStatus.available && rtkStatus.reason) {
-    process.stderr.write(`[gsd] Warning: ${rtkStatus.reason}. Older RTK builds can corrupt rewritten commands.\n`)
-  }
-}
-function ensureRtkBootstrap(): Promise<void> {
-  if (!rtkBootstrapPromise) {
-    markStartup('preRtkBootstrap')
-    rtkBootstrapPromise = doRtkBootstrap()
-  }
-  return rtkBootstrapPromise
-}
-
 // `gsd update` / `gsd upgrade` — update to the latest version via npm.
 // MUST run before exitIfManagedResourcesAreNewer(): when the bundled resource
 // manifest is from a newer version than the running binary, every other
@@ -427,7 +376,6 @@ if (cliFlags.messages[0] === 'read') {
 
 // `gsd headless` — run auto-mode without TUI
 if (cliFlags.messages[0] === 'headless') {
-  await ensureRtkBootstrap()
   // Sync bundled resources before headless runs (#3471). Without this,
   // headless-query loads from src/resources/ while auto/interactive load
   // from ~/.gsd/agent/extensions/ — different extension copies diverge.
@@ -453,7 +401,6 @@ if (cliFlags.messages[0] === 'quick') {
  * import path as `gsd headless`.
  */
 async function runHeadlessCommand(headlessArgs: string[]): Promise<never> {
-  await ensureRtkBootstrap()
   const { runHeadless, parseHeadlessArgs } = await import('./headless.js')
   const argv = [process.argv[0], process.argv[1], 'headless', ...headlessArgs]
   await runHeadless(parseHeadlessArgs(argv))
@@ -626,7 +573,6 @@ markStartup('startupSettings')
 // Print / subagent mode — single-shot execution, no TTY required
 // ---------------------------------------------------------------------------
 if (isPrintMode) {
-  await ensureRtkBootstrap()
   const sessionManager = cliFlags.noSession
     ? SessionManager.inMemory()
     : cliFlags.session
@@ -734,8 +680,6 @@ markStartup('worktreeStatusBanner')
 // ---------------------------------------------------------------------------
 // Interactive mode — normal TTY session
 // ---------------------------------------------------------------------------
-
-await ensureRtkBootstrap()
 
 // Per-directory session storage — same encoding as the upstream SDK so that
 // /resume only shows sessions from the current working directory.

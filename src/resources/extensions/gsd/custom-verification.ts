@@ -24,7 +24,6 @@ import { resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 import type { StepDefinition, VerifyPolicy } from "./definition-loader.js";
 import { readFrozenDefinition } from "./custom-workflow-engine.js";
-import { rewriteCommandWithRtk } from "../shared/rtk.js";
 
 /** Verification outcome type — matches ExecutionPolicy.verify() return type. */
 export type VerificationOutcome = "continue" | "retry" | "pause" | "abort";
@@ -235,8 +234,7 @@ function handleShellCommand(
     });
   }
 
-  const rewrittenCommand = rewriteCommandWithRtk(verify.command);
-  const result = spawnSync("sh", ["-c", rewrittenCommand], {
+  const result = spawnSync("sh", ["-c", verify.command], {
     cwd: runDir,
     timeout: 30_000,
     encoding: "utf-8",
@@ -248,7 +246,6 @@ function handleShellCommand(
     return verificationResult("continue", {
       policy: "shell-command",
       command: verify.command,
-      ...(rewrittenCommand !== verify.command ? { rewrittenCommand } : {}),
       exitCode: result.status,
       signal: result.signal,
       error: result.error?.message ?? null,
@@ -258,7 +255,6 @@ function handleShellCommand(
   return verificationResult("retry", {
     policy: "shell-command",
     command: verify.command,
-    ...(rewrittenCommand !== verify.command ? { rewrittenCommand } : {}),
     exitCode: result.status,
     signal: result.signal,
     error: result.error?.message ?? null,

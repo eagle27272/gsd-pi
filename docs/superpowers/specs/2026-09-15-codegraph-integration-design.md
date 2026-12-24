@@ -58,8 +58,7 @@ extension as enabled. So no registration list needs editing, and
 `export default function (pi: ExtensionAPI)` returns before registering anything
 — no tools, no hooks, no prompt text — unless all three hold:
 
-1. `GSD_CODEGRAPH_DISABLED` is unset or falsy, mirroring `GSD_RTK_DISABLED_ENV`
-   in `src/rtk-shared.ts`.
+1. `GSD_CODEGRAPH_DISABLED` is unset or falsy.
 2. A `codegraph` binary resolves: `GSD_CODEGRAPH_PATH` if set, otherwise a PATH
    lookup. Resolution is cached for the session.
 3. A `.codegraph/` directory exists at, or above, the session's cwd. The walk

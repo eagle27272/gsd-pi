@@ -201,7 +201,6 @@ export const KNOWN_PREFERENCE_KEYS = new Set<string>([
   "stale_commit_threshold_minutes",
   "context_management",
   "tool_call_loop_guard",
-  "experimental",
   "codebase",
   "slice_parallel",
   "safety_harness",
@@ -437,20 +436,6 @@ export interface UokPreferences {
   };
 }
 
-/**
- * Opt-in experimental features. All features in this block are disabled by
- * default and must be explicitly enabled. They may change or be removed without
- * a deprecation cycle while in experimental status.
- */
-export interface ExperimentalPreferences {
-  /**
-   * Enable RTK (Real-Time Kompression) shell-command compression.
-   * RTK wraps shell commands to reduce token usage during command execution.
-   * Default: false (opt-in required).
-   */
-  rtk?: boolean;
-}
-
 /** Configuration for the codebase map generator (/gsd codebase). */
 export interface CodebaseMapPreferences {
   /** Additional directory/file patterns to exclude (e.g. ["docs/", "fixtures/"]). Merged with built-in defaults. */
@@ -602,11 +587,6 @@ export interface GSDPreferences {
    * Set to 0 to disable.
    */
   stale_commit_threshold_minutes?: number;
-  /**
-   * Opt-in experimental features. All features here are disabled by default.
-   * See the preferences reference for details on each feature.
-   */
-  experimental?: ExperimentalPreferences;
   /** Configuration for the codebase map generator (/gsd codebase). */
   codebase?: CodebaseMapPreferences;
   /** Multi-repository parent workspace configuration. */

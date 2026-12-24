@@ -21,6 +21,14 @@ upstream **v1.18.0**. Later changes are tracked in this repository's git history
 
 ### Changed
 
+- **BREAKING — RTK shell-command compression is removed.** The `experimental.rtk` preference
+  (and the `experimental` block, which held nothing else), the `GSD_RTK_DISABLED`,
+  `GSD_RTK_PATH`, `GSD_RTK_REWRITE_TIMEOUT_MS`, and `GSD_SKIP_RTK_INSTALL` environment
+  variables, the installer's `--skip-rtk` flag and RTK download, the dashboard's "rtk saved"
+  line, and the `extract-zip` dependency only the RTK download used are gone. Commands run
+  exactly as written; nothing rewrites them. A leftover `experimental:` block in a
+  preferences file is now reported as an unknown key. A previously installed
+  `~/.gsd/agent/bin/rtk` is no longer used and can be deleted.
 - **BREAKING — the minimum supported Node.js version is now 24.20.0** (was 22.23.0).
   `engines.node` on the root package and on `@opengsd/contracts`, `@opengsd/mcp-server`,
   `@opengsd/rpc-client`, `@gsd/pi-agent-core`, and `@gsd/pi-ai` now declares `>=24.20.0`,

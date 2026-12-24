@@ -91,7 +91,6 @@ const PREF_SAMPLE_VALUES: Record<string, unknown> = {
     identical_args: { enabled: true, max_consecutive_calls: 4 },
     repeated_tool: { enabled: true, default_cap: 6, repeatable_cap: 15, exempt_tools: ["ctx_execute"] },
   },
-  experimental: { rtk: true },
   codebase: { indexing: "auto" },
   slice_parallel: { enabled: true, max_workers: 2 },
   safety_harness: { enabled: true },
