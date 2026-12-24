@@ -806,6 +806,12 @@ export async function runPostUnitVerification(
     return "continue";
   }
 
+  // /gsd pause and /gsd stop clear or replace the unit while the gate is awaited.
+  // A verdict, retry or failure route written after that would belong to no unit.
+  // "pause" makes finalize break the loop without pausing again.
+  const unit = s.currentUnit;
+  const unitWasCleared = () => s.currentUnit !== unit;
+
   // Capture the recoveryActionId of a terminal abort so the finalize break reason can
   // print it — it is the only key `gsd_task_recovery_resume` accepts (#1593). Reset per
   // verification pass so a stale id from an earlier unit can never be reported.
@@ -984,6 +990,8 @@ export async function runPostUnitVerification(
       };
     } else {
       const status = startVerificationStatus(ctx.ui);
+      const abortController = new AbortController();
+      s.verificationAbortController = abortController;
       try {
         if (verificationTargets.length <= 1) {
           result = await (vctx.runVerificationGate ?? runVerificationGate)({
@@ -993,6 +1001,7 @@ export async function runPostUnitVerification(
             taskEvidence,
             commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
             onEvent: status.onEvent,
+            signal: abortController.signal,
           });
         } else {
           result = await runVerificationGateForTargets({
@@ -1002,16 +1011,20 @@ export async function runPostUnitVerification(
             taskEvidence,
             commandTimeoutMs: resolveVerificationTimeoutMs(prefs),
             onEvent: status.onEvent,
+            signal: abortController.signal,
           });
         }
       } finally {
+        if (s.verificationAbortController === abortController) s.verificationAbortController = null;
         status.stop();
       }
     }
+    if (unitWasCleared()) return "pause";
 
     // Capture runtime errors
     if (sourceBeforeResult.ok) {
       const runtimeErrors = await captureRuntimeErrors();
+      if (unitWasCleared()) return "pause";
       if (runtimeErrors.length > 0) {
         result.runtimeErrors = runtimeErrors;
         if (runtimeErrors.some((e) => e.blocking)) {
@@ -1505,6 +1518,10 @@ export async function runPostUnitVerification(
     throw new Error("Failed host verification is missing its durable recovery action");
   } catch (err) {
     const message = (err as Error).message;
+    if (unitWasCleared()) {
+      logWarning("engine", `verification-gate result discarded after the unit was cleared: ${message}`);
+      return "pause";
+    }
     logWarning("engine", `verification-gate error: ${message}`);
     ctx.ui.notify(
       `Verification gate errored before producing an authoritative verdict: ${message}`,
