@@ -77,8 +77,8 @@ export function tailOutput(text: string, maxLines = 8, maxLineChars = 200): stri
   return lines.slice(-maxLines).map((line) => truncate(line, maxLineChars));
 }
 
-function singleLineCommand(command: string): string {
-  return truncate(stripControlChars(command.replace(/\s+/g, " ")).trim(), COMMAND_MAX_CHARS);
+function singleLineText(text: string): string {
+  return truncate(stripControlChars(text.replace(/\s+/g, " ")).trim(), COMMAND_MAX_CHARS);
 }
 
 function formatSeconds(ms: number): string {
@@ -91,9 +91,9 @@ function formatCheckLines(check: VerificationCheck, timeoutMs: number): string[]
   const details = [passing ? duration : `exit ${check.exitCode} · ${duration}`];
   if (check.failureClass === "timeout") details.push(`timed out after ${timeoutMs}ms`);
   if (check.expectedExitCode) details.push(`expected exit ${check.expectedExitCode}`);
-  if (check.rewrittenCommand) details.push(`rewritten → ${singleLineCommand(check.rewrittenCommand)}`);
+  if (check.rewrittenCommand) details.push(`rewritten → ${singleLineText(check.rewrittenCommand)}`);
 
-  const lines = [`${passing ? "✓" : "✕"} ${singleLineCommand(check.command)}  ${details.join(" · ")}`];
+  const lines = [`${passing ? "✓" : "✕"} ${singleLineText(check.command)}  ${details.join(" · ")}`];
   if (!passing) {
     const stderrTail = tailOutput(check.stderr);
     const tail = stderrTail.length > 0 ? stderrTail : tailOutput(check.stdout);
@@ -108,10 +108,18 @@ export function formatVerificationGateCard(
 ): string {
   const total = result.checks.length;
   const failedCount = result.checks.filter((check) => !isCheckPassing(check)).length;
-  const title = result.passed
-    ? `✓ Verification Gate — ${total - failedCount}/${total} checks passed`
-    : `✕ Verification Gate — ${failedCount} of ${total} failed`;
+  const passedCount = total - failedCount;
+  const title = failedCount > 0
+    ? `✕ Verification Gate — ${failedCount} of ${total} failed`
+    : result.passed
+      ? `✓ Verification Gate — ${passedCount}/${total} checks passed`
+      : `✕ Verification Gate — ${passedCount}/${total} checks passed, verdict failed`;
   const rows = result.checks.flatMap((check) => formatCheckLines(check, opts.timeoutMs));
+  const blockingErrors = (result.runtimeErrors ?? []).filter((error) => error.blocking);
+  const reasons = blockingErrors.map((error) => `runtime error: ${singleLineText(error.message)}`);
+  if (!result.passed && failedCount === 0 && reasons.length === 0) {
+    reasons.push("reason: verdict did not pass; see the retry or pause message");
+  }
   const source = `source: ${result.discoverySource} · timeout ${opts.timeoutMs / 1000}s`;
-  return formatPostUnitStatusCard(title, [...rows, source].join("\n"));
+  return formatPostUnitStatusCard(title, [...rows, ...reasons, source].join("\n"));
 }

@@ -267,3 +267,59 @@ test("formatVerificationGateCard colours a failed card red and a passing card gr
   assert.match(failed.split("\n")[0] ?? "", /\x1b\[31m/);
   assert.match(passed.split("\n")[0] ?? "", /\x1b\[32m/);
 });
+
+test("formatVerificationGateCard explains a failed verdict when every check passed and a runtime error blocked it", () => {
+  const card = renderGateCard({
+    ...gateResult([check({}), check({ command: "pnpm lint", durationMs: 800 })], false),
+    runtimeErrors: [
+      { source: "browser", severity: "error", message: "Uncaught TypeError:\n  x is undefined", blocking: true },
+      { source: "bg-shell", severity: "warning", message: "slow start", blocking: false },
+    ],
+  });
+
+  assert.equal(
+    card,
+    [
+      "    ╭─ ✕ Verification Gate — 2/2 checks passed, verdict failed",
+      "       ✓ pnpm test  4.2s",
+      "       ✓ pnpm lint  0.8s",
+      "       runtime error: Uncaught TypeError: x is undefined",
+      "       source: task-plan · timeout 120s",
+      CARD_RULE,
+    ].join("\n"),
+  );
+});
+
+test("formatVerificationGateCard gives a generic reason when the verdict failed with no failed check or runtime error", () => {
+  const card = renderGateCard(gateResult([check({})], false));
+
+  assert.equal(
+    card,
+    [
+      "    ╭─ ✕ Verification Gate — 1/1 checks passed, verdict failed",
+      "       ✓ pnpm test  4.2s",
+      "       reason: verdict did not pass; see the retry or pause message",
+      "       source: task-plan · timeout 120s",
+      CARD_RULE,
+    ].join("\n"),
+  );
+});
+
+test("formatVerificationGateCard lists blocking runtime errors after a failed check", () => {
+  const card = renderGateCard({
+    ...gateResult([check({ exitCode: 1, stderr: "boom" })], false),
+    runtimeErrors: [{ source: "bg-shell", severity: "crash", message: "server crashed", blocking: true }],
+  });
+
+  assert.equal(
+    card,
+    [
+      "    ╭─ ✕ Verification Gate — 1 of 1 failed",
+      "       ✕ pnpm test  exit 1 · 4.2s",
+      "           boom",
+      "       runtime error: server crashed",
+      "       source: task-plan · timeout 120s",
+      CARD_RULE,
+    ].join("\n"),
+  );
+});
