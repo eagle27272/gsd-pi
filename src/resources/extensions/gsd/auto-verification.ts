@@ -60,7 +60,7 @@ import type { SliceRow } from "./db-task-slice-rows.js";
 import { getSlice } from "./gsd-db.js";
 import { getLedger } from "./metrics.js";
 import { getUnitCostSpikeAction, resolveUnitCostSpikeMultiplier, splitUnitCostBaseline } from "./auto-budget.js";
-import { formatPostUnitStatusCard } from "./auto-status-message.js";
+import { formatPostUnitStatusCard, formatVerificationGateCard } from "./auto-status-message.js";
 import { detectWebApp } from "./web-app-uat.js";
 import {
   isTaskAttemptAwaitingVerification,
@@ -1094,13 +1094,12 @@ export async function runPostUnitVerification(
       const passCount = result.checks.filter(isCheckPassing).length;
       const total = result.checks.length;
       if (result.passed) {
-        ctx.ui.notify(formatPostUnitStatusCard("✓ Verification Gate", `${passCount}/${total} checks passed`));
+        ctx.ui.notify(formatVerificationGateCard(result, { timeoutMs: resolveVerificationTimeoutMs(prefs) }));
       } else if (unrunnableCheck) {
         ctx.ui.notify(formatPostUnitStatusCard("⚠ Verification Gate", verdict.failureContext), "warning");
       } else {
         const failures = result.checks.filter((c) => !isCheckPassing(c));
-        const failNames = failures.map((f) => f.command).join(", ");
-        ctx.ui.notify(formatPostUnitStatusCard("✕ Verification Gate", `FAILED — ${failNames}`));
+        ctx.ui.notify(formatVerificationGateCard(result, { timeoutMs: resolveVerificationTimeoutMs(prefs) }));
         process.stderr.write(
           `verification-gate: ${total - passCount}/${total} checks failed\n`,
         );

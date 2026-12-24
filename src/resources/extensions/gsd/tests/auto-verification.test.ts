@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import {
 	_resolveVerificationTimeoutMsForTest,
 	_routeHostTechnicalFailureForTest,
@@ -487,4 +488,47 @@ test("the gate runs when ctx.ui has no setStatus", async () => {
 	});
 
 	assert.equal(onEventSeen, true);
+});
+
+test("a passing gate notifies a card listing each command with its duration", async () => {
+	const notifications: Array<[string, string | undefined]> = [];
+	const ui = { notify: (message: string, severity?: string) => notifications.push([message, severity]) };
+	await createGateStatusHarness(ui, () => ({
+		passed: true,
+		checks: [
+			{ command: "pnpm test", exitCode: 0, stdout: "", stderr: "", durationMs: 4200 },
+			{ command: "pnpm lint", exitCode: 0, stdout: "", stderr: "", durationMs: 1500 },
+		],
+		discoverySource: "task-plan",
+		timestamp: Date.now(),
+	}));
+
+	const [message, severity] = notifications[0] ?? ["", undefined];
+	const plain = stripVTControlCharacters(message);
+	assert.equal(severity, undefined);
+	assert.match(plain, /✓ Verification Gate — 2\/2 checks passed/);
+	assert.match(plain, /✓ pnpm test {2}4\.2s/);
+	assert.match(plain, /✓ pnpm lint {2}1\.5s/);
+});
+
+test("a failing gate notifies a card containing the stderr tail", async () => {
+	const notifications: string[] = [];
+	const ui = { notify: (message: string) => notifications.push(message) };
+	await createGateStatusHarness(ui, () => ({
+		passed: false,
+		checks: [{
+			command: "pnpm test",
+			exitCode: 1,
+			stdout: "",
+			stderr: "Cannot find module './later-task-module'",
+			durationMs: 41_000,
+		}],
+		discoverySource: "task-plan",
+		timestamp: Date.now(),
+	}));
+
+	const plain = stripVTControlCharacters(notifications[0] ?? "");
+	assert.match(plain, /✕ Verification Gate — 1 of 1 failed/);
+	assert.match(plain, /✕ pnpm test {2}exit 1 · 41\.0s/);
+	assert.match(plain, /Cannot find module '\.\/later-task-module'/);
 });
