@@ -25,11 +25,11 @@ import {
   runVerificationGate,
 } from "../verification-gate.ts";
 
-function withRtkDisabled<T>(callback: () => T): T {
+async function withRtkDisabled<T>(callback: () => T | Promise<T>): Promise<T> {
   const previous = process.env.GSD_RTK_DISABLED;
   process.env.GSD_RTK_DISABLED = "1";
   try {
-    return callback();
+    return await callback();
   } finally {
     if (previous === undefined) delete process.env.GSD_RTK_DISABLED;
     else process.env.GSD_RTK_DISABLED = previous;
@@ -109,8 +109,8 @@ describe("runVerificationGate with an inline expect-exit directive", () => {
     assert.equal(discovered.source, "task-plan");
   });
 
-  test("a check that exits with its declared non-zero code passes the gate", () => {
-    const result = withRtkDisabled(() =>
+  test("a check that exits with its declared non-zero code passes the gate", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, taskPlanVerify: "grep -q missing sample.txt # expect-exit: 1" }),
     );
 
@@ -121,8 +121,8 @@ describe("runVerificationGate with an inline expect-exit directive", () => {
     assert.equal(formatFailureSignature(result), "");
   });
 
-  test("the same command without a directive still fails", () => {
-    const result = withRtkDisabled(() =>
+  test("the same command without a directive still fails", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, taskPlanVerify: "grep -q missing sample.txt" }),
     );
 
@@ -131,8 +131,8 @@ describe("runVerificationGate with an inline expect-exit directive", () => {
     assert.match(formatFailureContext(result), /exit code 1/);
   });
 
-  test("a check that exits 0 when it expected 1 fails", () => {
-    const result = withRtkDisabled(() =>
+  test("a check that exits 0 when it expected 1 fails", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, taskPlanVerify: "grep -q present sample.txt # expect-exit: 1" }),
     );
 
@@ -141,8 +141,8 @@ describe("runVerificationGate with an inline expect-exit directive", () => {
     assert.match(formatFailureContext(result), /expected 1/);
   });
 
-  test("an unrelated failure exit code does not satisfy an expected exit 1", () => {
-    const result = withRtkDisabled(() =>
+  test("an unrelated failure exit code does not satisfy an expected exit 1", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, taskPlanVerify: "grep -q present no-such-file.txt # expect-exit: 1" }),
     );
 
@@ -150,8 +150,8 @@ describe("runVerificationGate with an inline expect-exit directive", () => {
     assert.equal(result.passed, false);
   });
 
-  test("a mix of expected and ordinary checks passes only when each meets its expectation", () => {
-    const result = withRtkDisabled(() =>
+  test("a mix of expected and ordinary checks passes only when each meets its expectation", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({
         cwd: tmp,
         taskPlanVerify: "grep -q present sample.txt\ngrep -q missing sample.txt # expect-exit: 1",
@@ -186,8 +186,8 @@ describe("bare grep/rg exit 1 warning", () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
-  test("a bare grep -q that exits 1 points at both fixes", () => {
-    const result = withRtkDisabled(() =>
+  test("a bare grep -q that exits 1 points at both fixes", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, preferenceCommands: ["grep -q missing sample.txt"] }),
     );
 
@@ -196,16 +196,16 @@ describe("bare grep/rg exit 1 warning", () => {
     assert.match(result.checks[0].stderr, /expect-exit: 1/);
   });
 
-  test("a bare grep without -q that exits 1 is warned about too", () => {
-    const result = withRtkDisabled(() =>
+  test("a bare grep without -q that exits 1 is warned about too", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, preferenceCommands: ["grep missing sample.txt"] }),
     );
 
     assert.match(result.checks[0].stderr, /expect-exit: 1/);
   });
 
-  test("a negated grep produces no warning", () => {
-    const result = withRtkDisabled(() =>
+  test("a negated grep produces no warning", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, preferenceCommands: ["! grep -q missing sample.txt"] }),
     );
 
@@ -213,16 +213,16 @@ describe("bare grep/rg exit 1 warning", () => {
     assert.equal(result.checks[0].stderr, "");
   });
 
-  test("a grep that exits 1 as declared produces no warning", () => {
-    const result = withRtkDisabled(() =>
+  test("a grep that exits 1 as declared produces no warning", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, taskPlanVerify: "grep -q missing sample.txt # expect-exit: 1" }),
     );
 
     assert.equal(result.checks[0].stderr, "");
   });
 
-  test("a non-search command that exits 1 is not warned about", () => {
-    const result = withRtkDisabled(() =>
+  test("a non-search command that exits 1 is not warned about", async () => {
+    const result = await withRtkDisabled(() =>
       runVerificationGate({ cwd: tmp, preferenceCommands: ["sh -c 'exit 1'"] }),
     );
 

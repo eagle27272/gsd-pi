@@ -3,7 +3,7 @@
 // Discovery order (D003): task plan verify → preference → package.json scripts.
 // First non-empty source wins.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -853,13 +853,53 @@ function mergeDiscoverySource(
   return "none";
 }
 
-function isSpawnTimeout(
-  result: { signal: NodeJS.Signals | null },
-  error: NodeJS.ErrnoException & { killed?: boolean },
-): boolean {
-  if (error.code === "ETIMEDOUT") return true;
-  if (error.killed && (result.signal === "SIGTERM" || result.signal === "SIGKILL")) return true;
-  return /etimedout|timed out/i.test(error.message);
+interface ShellCommandOutcome {
+  status: number | null;
+  signal: NodeJS.Signals | null;
+  error?: NodeJS.ErrnoException;
+  timedOut: boolean;
+}
+
+// spawn's own `timeout` option cannot tell a timeout from an external kill, so the timer is owned here.
+function spawnShellCommand(
+  shellBin: string,
+  shellArgs: string[],
+  opts: { cwd: string; env: NodeJS.ProcessEnv; stdoutFd: number; stderrFd: number; timeoutMs: number },
+): Promise<ShellCommandOutcome> {
+  return new Promise((resolve) => {
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    let settled = false;
+    const settle = (outcome: Omit<ShellCommandOutcome, "timedOut">) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ...outcome, timedOut });
+    };
+
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(shellBin, shellArgs, {
+        cwd: opts.cwd,
+        env: opts.env,
+        stdio: ["ignore", opts.stdoutFd, opts.stderrFd],
+        windowsVerbatimArguments: process.platform === "win32",
+      });
+    } catch (error) {
+      settle({ status: null, signal: null, error: error as NodeJS.ErrnoException });
+      return;
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, opts.timeoutMs);
+    child.once("error", (error: NodeJS.ErrnoException) => {
+      settle({ status: null, signal: null, error });
+    });
+    child.once("close", (status, signal) => {
+      settle({ status, signal });
+    });
+  });
 }
 
 function isCommandNotFound(error: NodeJS.ErrnoException): boolean {
@@ -883,14 +923,14 @@ function isShellParseFailure(exitCode: number, stdout: string, stderr: string): 
 }
 
 /**
- * Run the verification gate: discover commands, execute each via spawnSync,
- * and return a structured result.
+ * Run the verification gate: discover commands, execute each as a child
+ * process, and return a structured result.
  *
  * - All commands run sequentially regardless of individual pass/fail.
  * - `passed` is true when every command exits 0 (or no commands are discovered).
  * - stdout/stderr per command are truncated to 10 KB.
  */
-export function runVerificationGate(options: RunVerificationGateOptions): VerificationResult {
+export async function runVerificationGate(options: RunVerificationGateOptions): Promise<VerificationResult> {
   const timestamp = Date.now();
 
   const { commands, expectedExitCodes, source } = discoverCommands({
@@ -918,7 +958,7 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
       normalizePythonCommand(rewriteCommandWithRtk(command), options.cwd),
     );
     // Pass the command string as an argument to the shell explicitly
-    // to avoid Node.js DEP0190 (spawnSync with shell: true and no args).
+    // to avoid Node.js DEP0190 (spawn with shell: true and no args).
     const isWindows = process.platform === "win32";
     const shellBin = isWindows ? "cmd" : "sh";
     const shellArgs = isWindows
@@ -934,16 +974,16 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
     const stderrPath = join(outputDir, "stderr");
     const stdoutFd = openSync(stdoutPath, "w");
     const stderrFd = openSync(stderrPath, "w");
-    let result: ReturnType<typeof spawnSync>;
+    let result: ShellCommandOutcome;
     let stdout: string;
     let capturedStderr: string;
     try {
-      result = spawnSync(shellBin, shellArgs, {
+      result = await spawnShellCommand(shellBin, shellArgs, {
         cwd: options.cwd,
         env: verificationChildEnvironment(options.cwd),
-        stdio: ["ignore", stdoutFd, stderrFd],
-        timeout: options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
-        windowsVerbatimArguments: isWindows,
+        stdoutFd,
+        stderrFd,
+        timeoutMs: options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
       });
       stdout = readBoundedCommandOutput(stdoutPath);
       capturedStderr = readBoundedCommandOutput(stderrPath);
@@ -958,30 +998,26 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
     let stderr: string;
 
     let failureClass: VerificationCheck["failureClass"];
-    if (result.error) {
-      const spawnError = result.error as NodeJS.ErrnoException & { killed?: boolean };
-      if (isSpawnTimeout(result, spawnError)) {
-        const limitMs = options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
-        exitCode = 124;
-        failureClass = "timeout";
-        stderr = truncate(
-          `${capturedStderr}\ntimed out after ${limitMs}ms. Raise verification_timeout_ms if this command is expected to run longer.`.trim(),
-          MAX_OUTPUT_BYTES,
-        );
-      } else if (isCommandNotFound(spawnError)) {
+    if (result.timedOut) {
+      const limitMs = options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+      exitCode = 124;
+      failureClass = "timeout";
+      stderr = truncate(
+        `${capturedStderr}\ntimed out after ${limitMs}ms. Raise verification_timeout_ms if this command is expected to run longer.`.trim(),
+        MAX_OUTPUT_BYTES,
+      );
+    } else if (result.error) {
+      const spawnError = result.error;
+      if (isCommandNotFound(spawnError)) {
         exitCode = 127;
         failureClass = "command-not-found";
-        stderr = truncate(
-          capturedStderr + "\n" + spawnError.message,
-          MAX_OUTPUT_BYTES,
-        );
       } else {
         exitCode = result.status ?? 1;
-        stderr = truncate(
-          capturedStderr + "\n" + spawnError.message,
-          MAX_OUTPUT_BYTES,
-        );
       }
+      stderr = truncate(
+        capturedStderr + "\n" + spawnError.message,
+        MAX_OUTPUT_BYTES,
+      );
     } else {
       // status is null when killed by signal — treat as failure
       exitCode = result.status ?? 1;
@@ -1017,14 +1053,14 @@ export function runVerificationGate(options: RunVerificationGateOptions): Verifi
   };
 }
 
-export function runVerificationGateForTargets(options: {
+export async function runVerificationGateForTargets(options: {
   targets: VerificationTarget[];
   preferenceCommands?: string[];
   taskPlanVerify?: string;
   /** Structured task-specific evidence supplied at completion (#1591). */
   taskEvidence?: TaskVerificationEvidence[];
   commandTimeoutMs?: number;
-}): VerificationResult {
+}): Promise<VerificationResult> {
   const timestamp = Date.now();
   if (options.targets.length === 0) {
     return {
@@ -1040,7 +1076,7 @@ export function runVerificationGateForTargets(options: {
   let passed = true;
 
   for (const target of options.targets) {
-    const result = runVerificationGate({
+    const result = await runVerificationGate({
       cwd: target.cwd,
       preferenceCommands: options.preferenceCommands ?? target.preferenceCommands,
       taskPlanVerify: options.taskPlanVerify,
