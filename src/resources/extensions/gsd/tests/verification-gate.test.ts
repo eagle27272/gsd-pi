@@ -24,6 +24,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { discoverCommands, runVerificationGate, runVerificationGateForTargets, formatFailureContext, captureRuntimeErrors, runDependencyAudit, isLikelyCommand, validateVerificationCommand, splitUnquotedLines, _killLiveVerificationChildrenForTest, type VerificationGateEvent } from "../verification-gate.ts";
 import { validatePreferences } from "../preferences.ts";
+import { _resetLogs, drainLogs } from "../workflow-logger.ts";
 
 function makeTempDir(prefix: string): string {
   const dir = join(
@@ -1033,14 +1034,10 @@ test("gate execution uses the given cwd", async () => {
   });
 
   test("an onEvent handler that throws does not change the result", async () => {
-    const stderrWrites: string[] = [];
-    const realWrite = process.stderr.write;
-    process.stderr.write = ((chunk: string | Uint8Array) => {
-      stderrWrites.push(String(chunk));
-      return true;
-    }) as typeof process.stderr.write;
+    _resetLogs();
     let handlerCalls = 0;
     let result: Awaited<ReturnType<typeof runVerificationGate>>;
+    let logged: ReturnType<typeof drainLogs>;
     try {
       result = await runVerificationGate({
         cwd: tmp,
@@ -1051,14 +1048,18 @@ test("gate execution uses the given cwd", async () => {
         },
       });
     } finally {
-      process.stderr.write = realWrite;
+      logged = drainLogs();
     }
 
     assert.equal(result.passed, true);
     assert.equal(result.checks.length, 2);
     assert.equal(handlerCalls, 4);
     assert.ok(
-      stderrWrites.some((line) => line.includes("verification-gate: onEvent handler threw: boom")),
+      logged.some(
+        (entry) =>
+          entry.severity === "warn" &&
+          entry.message.includes("verification-gate: onEvent handler threw: boom"),
+      ),
     );
   });
 

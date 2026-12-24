@@ -3,6 +3,7 @@
 
 import { singleLineText } from "./auto-status-message.js";
 import type { VerificationGateEvent } from "./verification-gate.js";
+import { logWarning } from "./workflow-logger.js";
 
 const STATUS_KEY = "gsd-verify";
 const REFRESH_INTERVAL_MS = 1000;
@@ -52,7 +53,7 @@ export function startVerificationStatus(ui: StatusUi | undefined): {
       if (reportedThrow) return;
       reportedThrow = true;
       const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`verification-status: setStatus threw: ${message}\n`);
+      logWarning("engine", `verification-status: setStatus threw: ${message}`);
     }
   };
 

@@ -33,6 +33,7 @@ import {
   normalizeWindowsPackageManagerCommand,
 } from "./package-manager.js";
 import { gitSpawn } from "./git-exec.js";
+import { logWarning } from "./workflow-logger.js";
 
 /** Maximum bytes of stdout/stderr to retain per command (10 KB). */
 const MAX_OUTPUT_BYTES = 10 * 1024;
@@ -1013,7 +1014,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
       options.onEvent(event);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`verification-gate: onEvent handler threw: ${message}\n`);
+      logWarning("engine", `verification-gate: onEvent handler threw: ${message}`);
     }
   };
 

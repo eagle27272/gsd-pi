@@ -7,6 +7,7 @@ import {
 	formatVerificationStatusLine,
 	startVerificationStatus,
 } from "../verification-status.ts";
+import { _resetLogs, drainLogs } from "../workflow-logger.ts";
 
 type SetStatusCall = [string, string | undefined];
 
@@ -195,12 +196,8 @@ test("the refresh interval is unref'd so it cannot hold the process open", () =>
 
 test("a throwing setStatus is reported once and never escapes the interval or stop", (t) => {
 	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
-	const stderrWrites: string[] = [];
-	const realWrite = process.stderr.write;
-	process.stderr.write = ((chunk: string | Uint8Array) => {
-		stderrWrites.push(String(chunk));
-		return true;
-	}) as typeof process.stderr.write;
+	_resetLogs();
+	let logged: ReturnType<typeof drainLogs>;
 	try {
 		const status = startVerificationStatus({
 			setStatus: () => {
@@ -213,7 +210,10 @@ test("a throwing setStatus is reported once and never escapes the interval or st
 			status.stop();
 		});
 	} finally {
-		process.stderr.write = realWrite;
+		logged = drainLogs();
 	}
-	assert.deepEqual(stderrWrites, ["verification-status: setStatus threw: ui gone\n"]);
+	assert.deepEqual(
+		logged.map((entry) => [entry.severity, entry.component, entry.message]),
+		[["warn", "engine", "verification-status: setStatus threw: ui gone"]],
+	);
 });
