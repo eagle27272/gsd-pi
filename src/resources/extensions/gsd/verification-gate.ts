@@ -20,7 +20,6 @@ import { join, basename, delimiter } from "node:path";
 import { tmpdir } from "node:os";
 import type { AuditWarning, RuntimeError, VerificationCheck, VerificationResult } from "./types.js";
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.js";
-import { rewriteCommandWithRtk } from "../shared/rtk.js";
 import { normalizePythonCommand, resolveVenvInterpreter, venvBinDirectory, formatPythonInvocation } from "./python-resolver.js";
 import {
   isWorkflowSurfaceAliasTool,
@@ -1024,7 +1023,7 @@ export async function runVerificationGate(options: RunVerificationGateOptions): 
     emit({ type: "check-start", index: commandIndex, total, command });
     const start = Date.now();
     const rewrittenCommand = normalizeWindowsPackageManagerCommand(
-      normalizePythonCommand(rewriteCommandWithRtk(command), options.cwd),
+      normalizePythonCommand(command, options.cwd),
     );
     // Pass the command string as an argument to the shell explicitly
     // to avoid Node.js DEP0190 (spawn with shell: true and no args).

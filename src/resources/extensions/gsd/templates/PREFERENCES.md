@@ -90,8 +90,6 @@ pre_dispatch_hooks: []
 #   plan-slice:
 #     allowed: [scout, planner, reviewer, security]
 # language:
-# experimental:
-#   rtk: false
 # herdr:                  # only affects sessions running inside a Herdr pane (HERDR_ENV=1)
 #   enabled: true         # master switch for Herdr reporting
 #   notifications: true   # route blocked/attention alerts through Herdr instead of the desktop toast

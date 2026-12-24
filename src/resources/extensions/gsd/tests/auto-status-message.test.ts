@@ -233,10 +233,10 @@ test("formatVerificationGateCard shows the expected exit code of a failing check
 
 test("formatVerificationGateCard shows the rewritten command", () => {
   const card = renderGateCard(
-    gateResult([check({ command: "git status", rewrittenCommand: "rtk git status" })], true),
+    gateResult([check({ command: "python -m pytest", rewrittenCommand: "python3 -m pytest" })], true),
   );
 
-  assert.match(card, /^       ✓ git status {2}4\.2s · rewritten → rtk git status$/m);
+  assert.match(card, /^       ✓ python -m pytest {2}4\.2s · rewritten → python3 -m pytest$/m);
 });
 
 test("formatVerificationGateCard keeps a multi-line or very long command on one row", () => {

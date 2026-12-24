@@ -44,13 +44,6 @@ const PLAYWRIGHT_SKIP =
   process.env.PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD === 'true' ||
   args.includes('--skip-chromium')
 
-const RTK_SKIP =
-  process.env.GSD_SKIP_RTK_INSTALL === '1' ||
-  process.env.GSD_SKIP_RTK_INSTALL === 'true' ||
-  process.env.GSD_RTK_DISABLED === '1' ||
-  process.env.GSD_RTK_DISABLED === 'true' ||
-  args.includes('--skip-rtk')
-
 let gsdVersion = '0.0.0'
 try {
   const pkg = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf-8'))
@@ -78,14 +71,11 @@ if (HAS_HELP) {
     ${colors.cyan}--yes, -y${colors.reset}           Non-interactive install (required without TTY)
     ${colors.cyan}--local, -l${colors.reset}         Install to current directory instead of globally
     ${colors.cyan}--skip-chromium${colors.reset}      Skip Chromium browser download
-    ${colors.cyan}--skip-rtk${colors.reset}          Skip RTK shell compression binary
     ${colors.cyan}-h, --help${colors.reset}          Show this help
     ${colors.cyan}-v, --version${colors.reset}       Show version
 
   ${colors.yellow}Environment:${colors.reset}
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1  Skip Chromium
-    GSD_SKIP_RTK_INSTALL=1              Skip RTK
-    GSD_RTK_DISABLED=1                  Disable RTK integration
 
 `)
   process.exit(0)
@@ -156,7 +146,6 @@ async function runNpxInstaller() {
 
   await runInteractiveDeps(targetPackageRoot, {
     skipChromium: PLAYWRIGHT_SKIP,
-    skipRtk: RTK_SKIP,
     ui,
     verifyOnly,
     promptChromium: nonInteractive || PLAYWRIGHT_SKIP
@@ -164,15 +153,6 @@ async function runNpxInstaller() {
       : async () => {
         const answer = await p.confirm({
           message: 'Install Chromium for browser automation?',
-          initialValue: true,
-        })
-        return !p.isCancel(answer) && answer
-      },
-    promptRtk: nonInteractive || RTK_SKIP
-      ? null
-      : async () => {
-        const answer = await p.confirm({
-          message: 'Install RTK for shell output compression?',
           initialValue: true,
         })
         return !p.isCancel(answer) && answer
@@ -198,7 +178,6 @@ async function runNpxInstaller() {
 if (IS_POSTINSTALL) {
   await runPostinstallDeps(packageRoot, {
     skipChromium: PLAYWRIGHT_SKIP,
-    skipRtk: RTK_SKIP,
     quiet: true,
   })
 } else {

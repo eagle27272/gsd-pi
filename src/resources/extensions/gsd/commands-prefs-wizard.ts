@@ -435,7 +435,6 @@ export function buildCategorySummaries(prefs: Record<string, unknown>): Record<s
 
   // Advanced
   const uniqueIds = prefs.unique_milestone_ids;
-  const experimentalRtk = (prefs.experimental as Record<string, unknown> | undefined)?.rtk;
   let advancedSummary = "(defaults)";
   {
     const parts: string[] = [];
@@ -445,7 +444,6 @@ export function buildCategorySummaries(prefs: Record<string, unknown>): Record<s
     if (prefs.show_token_cost) parts.push("cost-display");
     if (prefs.forensics_dedup) parts.push("forensics-dedup");
     if (prefs.widget_mode) parts.push(`widget: ${prefs.widget_mode}`);
-    if (experimentalRtk) parts.push("rtk");
     if (parts.length > 0) advancedSummary = parts.join(", ");
   }
 
@@ -1658,12 +1656,6 @@ async function configureAdvanced(ctx: ExtensionCommandContext, prefs: Record<str
 
   const widget = await promptEnum(ctx, "Auto-mode widget display", prefs.widget_mode, WIDGET_MODE_OPTIONS, DEFAULT_WIDGET_MODE);
   if (widget !== undefined) prefs.widget_mode = widget;
-
-  const experimental = (prefs.experimental as Record<string, unknown> | undefined) ?? {};
-  const rtk = await promptBoolean(ctx, "Experimental: RTK shell-command compression", experimental.rtk, false);
-  if (rtk !== undefined) experimental.rtk = rtk;
-  if (Object.keys(experimental).length > 0) prefs.experimental = experimental;
-  else if (prefs.experimental !== undefined) delete prefs.experimental;
 }
 
 // ─── Main wizard with category menu ─────────────────────────────────────────
@@ -1880,7 +1872,7 @@ export function serializePreferencesToFrontmatter(prefs: Record<string, unknown>
     "discuss_preparation", "discuss_web_research", "discuss_depth",
     "search_provider", "context_selection", "context_management", "context_window_override",
     "codebase", "widget_mode", "forensics_dedup", "show_token_cost",
-    "github", "experimental",
+    "github",
     "language",
   ];
 

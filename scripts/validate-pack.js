@@ -30,7 +30,6 @@ function cleanNpmEnv(extra = {}) {
   const env = {
     ...process.env,
     PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1',
-    GSD_SKIP_RTK_INSTALL: '1',
     NPM_CONFIG_AUDIT: 'false',
     npm_config_audit: 'false',
     NPM_CONFIG_FUND: 'false',

@@ -40,20 +40,6 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
-async function withRtkDisabled<T>(callback: () => T | Promise<T>): Promise<T> {
-  const previous = process.env.GSD_RTK_DISABLED;
-  process.env.GSD_RTK_DISABLED = "1";
-  try {
-    return await callback();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.GSD_RTK_DISABLED;
-    } else {
-      process.env.GSD_RTK_DISABLED = previous;
-    }
-  }
-}
-
 // ─── #1628 — GSD tool names in verify must never execute as shell noise ─────
 
 describe("verification-gate: GSD tool-name verify (issue #1628)", () => {
@@ -111,13 +97,13 @@ describe("verification-gate: GSD tool-name verify (issue #1628)", () => {
   });
 
   test("gate passes a tool-name verify backed by qualifying task evidence — no exit-127 false fail", async () => {
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       taskPlanVerify: "gsd_exec_search limit 1 query D023",
       taskEvidence: [
         { command: "gsd_exec_search limit 1 query D023", exitCode: 0, verdict: "pass", durationMs: 19 },
       ],
-    }));
+    });
     assert.equal(result.passed, true);
     assert.equal(result.discoverySource, "task-plan-prose");
     assert.deepStrictEqual(result.checks, []);
@@ -127,10 +113,10 @@ describe("verification-gate: GSD tool-name verify (issue #1628)", () => {
   });
 
   test("gate still fails closed on a genuinely broken shell command", async () => {
-    const result = await withRtkDisabled(() => runVerificationGate({
+    const result = await runVerificationGate({
       cwd: tmp,
       taskPlanVerify: "definitely-not-a-real-command-1628 --check",
-    }));
+    });
     assert.equal(result.passed, false);
     assert.equal(result.checks.length, 1);
     assert.equal(result.checks[0].exitCode, 127);
